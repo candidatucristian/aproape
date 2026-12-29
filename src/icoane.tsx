@@ -1,8 +1,12 @@
 import type { Dir } from './ghid';
+import MINI from './mini.json';
 const raw = import.meta.glob('/node_modules/@phosphor-icons/core/assets/fill/{fork-knife,basket,train-simple,first-aid,bank,gas-pump,person-simple-walk,phone,globe-simple,play,map-pin,gps-fix,path,warning,magnifying-glass,road-horizon,stack}-fill.svg', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
 const G: Record<string, string> = {};
 for (const [k, v] of Object.entries(raw)) G[k.split('/').pop()!.replace('-fill.svg', '')] = v.replace(/^[\s\S]*?<svg[^>]*>/, '').replace('</svg>', '');
 export const Ico = ({ n, s = 24, c }: { n: string; s?: number; c?: string }) => <svg width={s} height={s} viewBox="0 0 256 256" fill="currentColor" style={c ? { color: c } : undefined} aria-hidden="true" dangerouslySetInnerHTML={{ __html: G[n] ?? '' }} />;
+const POZE = new Map(MINI.chei.map((k, i) => [k, i])), RAND = Math.ceil(MINI.chei.length / MINI.col);
+/** o poză mică (clădire faimoasă sau categorie), decupată din sprite/mini.webp */
+export const Mini = ({ k, s }: { k: string; s: number }) => { const i = POZE.get(k === 'c-vaz' ? 'ateneu' : k) ?? 0; return <i class="mini" aria-hidden="true" style={{ width: s + 'px', height: s + 'px', backgroundSize: `${MINI.col * s}px ${RAND * s}px`, backgroundPosition: `${-(i % MINI.col) * s}px ${-Math.floor(i / MINI.col) * s}px`, backgroundImage: `url(${import.meta.env.BASE_URL}sprite/mini.webp)` }} />; };
 export const Caret = ({ sus }: { sus?: boolean }) => <svg class="ct" width="14" height="9" viewBox="0 0 14 9" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={sus ? 'M1.500 7.500 7 2l5.500 5.500' : 'M1.500 1.500 7 7l5.500-5.500'} /></svg>;
 export const Inapoi = () => <svg width="26" height="22" fill="none" stroke="currentColor" stroke-width="2.800" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 2 2 11l9 9M2 11h22" /></svg>;
 export const Inchide = () => <svg width="20" height="20" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="m3 3 14 14M17 3 3 17" /></svg>;

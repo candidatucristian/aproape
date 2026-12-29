@@ -9,7 +9,7 @@ const EXT = 8192;
 const L = [
   ['verde', 11], ['apa', 11], ['piete', 13],
   ['strazi', 11, (p, z) => p.k <= (z < 12 ? 2 : z < 13 ? 3 : z < 14 ? 4 : 6)],
-  ['sine', 12], ['umbre', 13], ['copaci', 14], ['cladiri', 13, (p, z) => z > 13 || p.a],
+  ['sine', 12], ['umbre', 13], ['copaci', 14], ['cladiri', 13, (p, z) => z > 13 || p.a], ['repere', 14],
 ];
 fs.rmSync(out, { recursive: true, force: true });
 const [W, S, E, N] = JSON.parse(fs.readFileSync('public/data/meta.json')).zona;
@@ -19,7 +19,7 @@ for (const [n, zmin, f] of L) {
   const feats = read(n);
   for (let z = zmin; z <= 14; z++) {
     const fs_ = f ? feats.filter(x => f(x.properties, z)) : feats; if (!fs_.length) continue;
-    const opt = { maxZoom: z, indexMaxZoom: z, indexMaxPoints: 0, extent: EXT, buffer: n === 'cladiri' || n === 'copaci' ? 64 : 160, tolerance: z === 14 ? .6 : 3 };
+    const opt = { maxZoom: z, indexMaxZoom: z, indexMaxPoints: 0, extent: EXT, buffer: n === 'cladiri' || n === 'copaci' || n === 'repere' ? 64 : 160, tolerance: z === 14 ? .6 : 3 };
     const ix = typeof make === 'function' && !/^class/.test(make.toString()) ? make({ type: 'FeatureCollection', features: fs_ }, opt) : new make({ type: 'FeatureCollection', features: fs_ }, opt);
     for (let x = tx(W, z); x <= tx(E, z); x++) for (let y = ty(N, z); y <= ty(S, z); y++) {
       const t = ix.getTile(z, x, y); if (!t || !t.features.length) continue;

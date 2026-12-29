@@ -6,20 +6,21 @@ import { LINII, type Ace, type Harta } from './harta';
 import { mem } from './mem';
 import { Panou, type Niv } from './panou';
 import type { Stil } from './stiluri';
-import { Caret, Ico, Inapoi, Inchide, Lupa, Sageata } from './icoane';
+import { Caret, Ico, Inapoi, Inchide, Lupa, Mini, Sageata } from './icoane';
 import { Gps, Simulare, Treaz, type Citire, type EroareGps } from './loc';
 import { Drum, Rigla } from './rigla';
 
 type Ecran = { e: 'start' } | { e: 'alege' } | { e: 'acasa' } | { e: 'lista'; sub: string } | { e: 'loc'; x: Loc } | { e: 'mers'; x: Loc; sim: boolean } | { e: 'ajuns'; x: Loc; m: number; min: number; sim: boolean };
 interface Poz { p: P; acc: number; sursa: 'gps' | 'manual'; strada: string }
 const ora = (peste = 0) => new Date(Date.now() + peste * 60000).toLocaleTimeString('ro-RO', { hour: '2-digit', minute: '2-digit' });
-const CUL: Record<string, string> = { re: 'var(--rosu)', ma: 'var(--ambra)', tr: 'var(--alb)', fa: 'var(--verde)', al: 'var(--gri)' };
+const CUL: Record<string, string> = { re: 'var(--rosu)', ma: 'var(--ambra)', tr: 'var(--alb)', fa: 'var(--verde)', vz: 'var(--pruna)', al: 'var(--gri)' };
 const MSG: Record<EroareGps, string> = {
   refuzat: /iPhone|iPad/.test(navigator.userAgent) ? 'Nu am voie să folosesc locația. O pornești din Configurări, Aplicații, Safari, Localizare. Până atunci alege un punct pe hartă.' : 'Nu am voie să folosesc locația. O pornești din setările browserului. Până atunci alege un punct pe hartă.',
   indisponibil: 'Nu găsesc semnal GPS. Încearcă afară, sub cerul liber, sau alege un punct pe hartă.',
   lipsa: 'Browserul acesta nu dă acces la locație. Alege un punct pe hartă.',
 };
 
+const OP: Record<string, string> = { tr: 'var(--op)', re: 'var(--opr)', vz: '#8E2A5D' };
 const Min = ({ n, mic }: { n: number; mic?: boolean }) => <span class={'mi' + (mic ? ' s' : '')}><b>{n}</b>min</span>;
 const Linii = ({ x, max = 99 }: { x: Loc; max?: number }) => <span class="lns">{x.linii.slice(0, max).map(l => <i class={'ln' + (LINII[l] ? '' : ' n')} style={LINII[l] ? { background: LINII[l], color: l === 'M1' ? '#12141C' : '#fff' } : undefined}>{l}</i>)}{x.linii.length > max && <em>+{x.linii.length - max}</em>}</span>;
 
@@ -53,7 +54,7 @@ export function App({ baza, harta }: { baza: Baza; harta: Harta }) {
   // ---------------------------------------------------------------- unde ești
   const aseaza = useCallback((p: P, a: number, sursa: 'gps' | 'manual') => {
     if (!baza.porneste(p)) return false;
-    const strada = baza.strada(p); setPoz({ p, acc: a, sursa, strada }); harta.tuEsti(p, strada); harta.izocron(baza.izocron()); setVer(v => v + 1); return true;
+    const strada = baza.strada(p); setPoz({ p, acc: a, sursa, strada }); harta.tuEsti(p, strada); harta.contururi(baza.contururi()); setVer(v => v + 1); return true;
   }, []);
   const citire = useCallback((c: Citire) => {
     const p = toM(c.lon, c.lat), { poz, ec } = R.current;
@@ -111,9 +112,9 @@ export function App({ baza, harta }: { baza: Baza; harta: Harta }) {
   // ---------------------------------------------------------------- liste și numere
   const deschis = cat && CATS.find(c => c.id === cat) || null;
   const toate = useMemo(() => { const o: Record<string, Loc[]> = {}; for (const c of CATS) for (const s of c.subs) o[s.id] = poz ? baza.lista(s.id) : []; return o; }, [ver]);
-  const cate = (id: string) => { const a = toate[id], lim = raza * 80; let n = 0; while (n < a.length && a[n].d <= lim) n++; return n; };
+  const cate = (id: string) => { const a = toate[id]; let n = 0; while (n < a.length && minute(a[n].d) <= raza) n++; return n; };
   const lista = useMemo(() => (ec.e === 'lista' && poz ? baza.lista(ec.sub, tab) : []), [ec, tab, ver]);
-  const inRaza = useMemo(() => lista.filter(x => x.d <= raza * 80), [lista, raza]);
+  const inRaza = useMemo(() => lista.filter(x => minute(x.d) <= raza), [lista, raza]);
 
   // ---------------------------------------------------------------- panoul și harta
   const { w, h } = dim, cs = getComputedStyle(document.documentElement), safe = parseFloat(cs.getPropertyValue('--sus')) || 0, sb = parseFloat(cs.getPropertyValue('--jos')) || 0;
@@ -131,24 +132,24 @@ export function App({ baza, harta }: { baza: Baza; harta: Harta }) {
     harta.liniiMetrou(ec.e === 'lista' && ec.sub === 'm' ? tab : null);
     if (ec.e === 'acasa') {
       harta.puneRuta(null); harta.arataRaza(raza);
-      const a: Ace[] = !deschis ? [] : deschis.subs.flatMap(s => toate[s.id].filter(x => x.d <= raza * 80).slice(0, 160)).map(x => ({ x, mare: x.mod === 'm' }));
+      const a: Ace[] = !deschis ? [] : deschis.subs.flatMap(s => toate[s.id].filter(x => minute(x.d) <= raza).slice(0, 160)).map(x => ({ x, mare: x.mod === 'm' }));
       harta.puneAce(a); if (!mutat) harta.laRaza(poz.p, raza, vazut.current === 'acasa' ? 260 : 700);
     }
     if (ec.e === 'lista') {
       harta.puneRuta(null); harta.arataRaza(raza);
-      const top = inRaza.slice(0, 7), vezi = top.length ? top : lista.slice(0, 1);
-      harta.puneAce([...vezi.map(x => ({ x, mare: true, t: x.n })), ...inRaza.slice(7, 160).map(x => ({ x, mare: x.mod === 'm', t: x.mod === 'm' ? x.n : undefined }))]);
-      if (!mutat && vezi.length) harta.incadreaza([poz.p, ...vezi.map(x => x.pts[0])], { pitch: ec.sub === 'm' ? 30 : 42, max: 16.2, ms: 500 });
+      const top = inRaza.slice(0, 7), vezi = top.length ? top : lista.slice(0, 1), rest = vezi[0]?.poza ? [] : inRaza.slice(7, 160);
+      harta.puneAce([...vezi.map(x => ({ x, mare: true, t: x.n })), ...rest.map(x => ({ x, mare: x.mod === 'm', t: x.mod === 'm' ? x.n : undefined }))]);
+      if (!mutat && vezi.length) harta.incadreaza([poz.p, ...vezi.map(x => x.loc ?? x.pts[0])], { pitch: ec.sub === 'm' ? 30 : 42, max: 16.2, ms: 500 });
     }
     if (ec.e === 'loc') {
-      harta.arataRaza(raza, false); harta.puneAce([{ x: { ...ec.x, pts: [ruta ? ruta.pts[ruta.pts.length - 1] : ec.x.pts[0]] }, mare: true, t: ec.x.n }]); harta.puneRuta(ruta);
+      harta.arataRaza(raza, false); harta.puneAce([{ x: { ...ec.x, loc: undefined, pts: [ruta ? ruta.pts[ruta.pts.length - 1] : ec.x.pts[0]] }, mare: true, t: ec.x.n }]); harta.puneRuta(ruta);
       if (ruta && !mutat) { const a = ruta.pts[0], b = ruta.pts[ruta.pts.length - 1]; harta.incadreaza(ruta.pts, { bearing: dist(a, b) > 40 ? (Math.atan2(b[0] - a[0], b[1] - a[1]) * 180) / Math.PI : 0, pitch: 46, max: 17.2 }); }
     }
-    if (ec.e === 'mers') { harta.arataRaza(raza, false); const m = mers.current; if (m) harta.puneAce([{ x: { ...ec.x, pts: [m.path.pts[m.path.pts.length - 1]] }, mare: true }]); }
-    if (ec.e === 'ajuns') { harta.puneRuta(null); harta.aproapeDe(ec.x.pts[0], 17); }
+    if (ec.e === 'mers') { harta.arataRaza(raza, false); const m = mers.current; if (m) harta.puneAce([{ x: { ...ec.x, loc: undefined, pts: [m.path.pts[m.path.pts.length - 1]] }, mare: true }]); }
+    if (ec.e === 'ajuns') { harta.puneRuta(null); harta.aproapeDe(ec.x.loc ?? ec.x.pts[0], ec.x.mare && ec.x.mare > 95 ? 16 : 17); }
     harta.jos(ec.e === 'mers'); vazut.current = ec.e;
   }, [ec, ver, raza, cat, tab, mutat, hp, tp, sus, plat]);
-  useEffect(() => { harta.onPin = x => { if (R.current.ec.e === 'mers' || R.current.ec.e === 'alege') return; const y = x.id[0] === 'l' ? baza.locuri[+x.id.slice(1)] : x.id[0] === 's' ? baza.statii[+x.id.slice(1)] : x; if (R.current.ec.e === 'loc') return; mergi({ e: 'loc', x: y }); }; }, []);
+  useEffect(() => { harta.onPin = x => { if (R.current.ec.e === 'mers' || R.current.ec.e === 'alege') return; const y = x.id[0] === 'l' ? baza.locuri[+x.id.slice(1)] : x.id[0] === 's' ? baza.statii[+x.id.slice(1)] : x.id[0] === 'v' ? baza.repere.find(v => v.id === x.id)! : x; if (R.current.ec.e === 'loc') return; mergi({ e: 'loc', x: y }); }; }, []);
 
   const alegeSub = (id: string) => { setTab(''); mergi({ e: 'lista', sub: id }); };
   const alegeCat = (c: Cat) => (c.subs.length === 1 ? alegeSub(c.subs[0].id) : setCat(cat === c.id ? null : c.id));
@@ -172,16 +173,16 @@ export function App({ baza, harta }: { baza: Baza; harta: Harta }) {
       <Panou {...{ trepte, niv, setNiv }}><Rigla w={w} val={raza} onVal={v => { setMutat(false); setRaza(v); }} />{!sus && comenzi(mutat ? laMine : null)}
         <div class="scr">{(!deschis || !niv) && <h1>{raza === 1 ? 'La un minut de tine' : `La ${raza} minute de tine`}</h1>}
           {CATS.map(c => c === deschis
-            ? <div class="op" style={{ background: c.pin === 'tr' ? 'var(--op)' : c.pin === 're' ? 'var(--opr)' : CUL[c.pin], color: c.pin === 'ma' ? '#12141C' : '#fff' }} key={c.id}><button class="oh" aria-expanded="true" onClick={() => setCat(null)}><Ico n={c.icon} s={28} /><b>{c.n}</b><Caret sus /></button>
+            ? <div class="op" style={{ background: OP[c.pin] ?? CUL[c.pin], color: c.pin === 'ma' ? '#12141C' : '#fff' }} key={c.id}><button class="oh" aria-expanded="true" onClick={() => setCat(null)}><Mini k={'c-' + c.id} s={52} /><b>{c.n}</b><Caret sus /></button>
               {c.subs.map(s => { const a = toate[s.id][0]; return <button class="su" onClick={() => alegeSub(s.id)} disabled={!a}><div><b>{s.n}</b><small>{!a ? 'Nimic în zona acoperită' : c.id === 'tra' ? a.n : `${a.n}, ${minute(a.d)} min`}</small></div>{c.id === 'tra' ? a && <Min n={minute(a.d)} /> : <span>{cate(s.id)}</span>}</button>; })}</div>
-            : <button class="ro" aria-expanded={c.subs.length > 1 ? 'false' : undefined} onClick={() => alegeCat(c)} key={c.id}><Ico n={c.icon} s={25} c={CUL[c.pin]} /><b>{c.n}</b><span>{c.subs.reduce((n, s) => n + cate(s.id), 0)}</span>{c.subs.length > 1 ? <Caret /> : <i class="ct" />}</button>)}
+            : <button class="ro" aria-expanded={c.subs.length > 1 ? 'false' : undefined} onClick={() => alegeCat(c)} key={c.id}><Mini k={'c-' + c.id} s={46} /><b>{c.n}</b><span>{c.subs.reduce((n, s) => n + cate(s.id), 0)}</span>{c.subs.length > 1 ? <Caret /> : <i class="ct" />}</button>)}
           <Subsol /></div></Panou></>}
 
     {ec.e === 'lista' && poz && <Lista {...{ ec, w, hp, raza, setRaza: v => { setMutat(false); setRaza(v); }, lista, inRaza, tab, setTab: t => { setMutat(false); setTab(t); }, inapoi, trepte, niv, setNiv, comenzi: sus ? null : comenzi(mutat ? laMine : null) }} alege={x => mergi({ e: 'loc', x })} />}
 
-    {ec.e === 'loc' && poz && <><Buton onClick={inapoi} /><Panou {...{ trepte, niv, setNiv }} cls={'pel' + (sus ? ' plin' : '')}>{!sus && comenzi(mutat ? laMine : null)}
+    {ec.e === 'loc' && poz && <><Buton onClick={inapoi} /><Panou {...{ trepte, niv, setNiv }} cls={'pel' + (ec.x.poza ? ' cup' : '') + (sus ? ' plin' : '')}>{!sus && comenzi(mutat ? laMine : null)}
       {ruta && !sus && <Rigla w={w} val={Math.min(ruta.len / 80, 120)} max={scaraMin(ruta.len / 80)} fix={`${minute(ruta.len)} min`} />}
-      <div class="pl"><h1>{ec.x.n}{ec.x.mod === 'm' && <Linii x={ec.x} />}</h1><p>{[ec.x.fel === 'strada' ? 'Stradă' : ec.x.mod ? (ec.x.mod === 'm' ? 'Stație de metrou' : ec.x.mod === 'g' ? 'Gară' : `Stație de ${FEL[ec.x.mod].toLowerCase()}`) : FEL[ec.x.sub], ec.x.a].filter(Boolean).join(', ') || 'Loc'}</p>{ec.x.mod && ec.x.mod !== 'm' && ec.x.linii.length > 0 && <div class="lin"><Linii x={ec.x} /></div>}</div>
+      <div class="pl">{ec.x.poza && <Mini k={ec.x.poza} s={92} />}<h1>{ec.x.n}{ec.x.mod === 'm' && <Linii x={ec.x} />}</h1><p>{ec.x.text ?? ([ec.x.fel === 'strada' ? 'Stradă' : ec.x.mod ? (ec.x.mod === 'm' ? 'Stație de metrou' : ec.x.mod === 'g' ? 'Gară' : `Stație de ${FEL[ec.x.mod].toLowerCase()}`) : FEL[ec.x.sub], ec.x.a].filter(Boolean).join(', ') || 'Loc')}</p>{ec.x.mod && ec.x.mod !== 'm' && ec.x.linii.length > 0 && <div class="lin"><Linii x={ec.x} /></div>}</div>
       <div class="scr cu">{ruta ? <><div class="fa"><div><b>{minute(ruta.len)} min</b><small>pe jos</small></div><div><b>{metri(ruta.len)}</b><small>de mers</small></div><div><b>{ora(ruta.len / 80)}</b><small>ajungi</small></div></div>
         <ol class="sts">{pasi.slice(0, -1).map(p => <li><Sageata dir={p.dir} s={20} /><span>{p.text}</span><b>{metri(Math.max(5, p.len))}</b></li>)}</ol>
         {poz.sursa === 'gps' && <button class="leg" onClick={() => porneste(ec.x, true)}><Ico n="play" s={20} c="var(--alb)" />Vezi drumul simulat</button>}
@@ -206,7 +207,7 @@ const Buton = ({ onClick }: { onClick: () => void }) => <button class="bb" onCli
 const Sursa = ({ stil }: { stil: Stil }) => <div class={'osm' + (stil === 'satelit' || stil === 'noapte' ? ' pe' : stil === 'macheta' ? ' auto' : '')}>© OpenStreetMap, Overture{stil === 'satelit' ? ', Copernicus Sentinel 2026' : stil === 'geografie' ? ', Copernicus DEM' : ''}</div>;
 
 const HARTI: [Stil, string, string][] = [
-  ['macheta', 'Machetă', 'Orașul ca o machetă albă. Noaptea se închide la culoare odată cu telefonul.'],
+  ['macheta', 'Machetă', 'Orașul ca o machetă colorată. Noaptea se închide la culoare odată cu telefonul.'],
   ['clasica', 'Normală', 'Harta obișnuită: bulevarde galbene, parcuri verzi, nume de străzi.'],
   ['geografie', 'Geografie', 'Ca în atlas: culorile și liniile arată înălțimea terenului, cam între 55 și 97 m.'],
   ['satelit', 'Satelit', 'Imagine din 28 iunie 2026. E clară de la distanță, dar de aproape se vede neclar.'],
@@ -221,19 +222,19 @@ function Straturi({ stil, plat, inchide, alege, vedere }: { stil: Stil; plat: bo
 
 function Lista({ ec, w, raza, setRaza, lista, inRaza, tab, setTab, inapoi, alege, trepte, niv, setNiv, comenzi }: { ec: { sub: string }; w: number; hp: number; raza: number; setRaza: (v: number) => void; lista: Loc[]; inRaza: Loc[]; tab: string; setTab: (t: string) => void; inapoi: () => void; alege: (x: Loc) => void; trepte: [number, number, number]; niv: Niv; setNiv: (n: Niv) => void; comenzi: any }) {
   const s = subOf(ec.sub), c = catOf(ec.sub)!, hist = useMemo(() => lista.map(x => x.d / 80), [lista]);
-  const rand = (x: Loc) => <button class="li" onClick={() => alege(x)}><Min n={minute(x.d)} /><div class="nm"><b>{x.n}</b>{x.mod ? x.linii.length ? <Linii x={x} max={x.mod === 'm' ? 5 : 6} /> : null : <small>{x.a || FEL[x.sub]}</small>}</div><div class="rr">{metri(x.d)}</div></button>;
+  const rand = (x: Loc) => <button class={'li' + (x.poza ? ' v' : '')} onClick={() => alege(x)}>{x.poza ? <Mini k={x.poza} s={74} /> : <Min n={minute(x.d)} />}<div class="nm"><b>{x.n}</b>{x.mod ? x.linii.length ? <Linii x={x} max={x.mod === 'm' ? 5 : 6} /> : null : <small>{x.text || x.a || FEL[x.sub]}</small>}</div><div class="rr">{x.poza ? <Min n={minute(x.d)} /> : metri(x.d)}</div></button>;
   return <Panou {...{ trepte, niv, setNiv }} cls={niv === 2 ? 'plin' : ''}>{comenzi}{niv < 2 && <Rigla w={w} val={raza} onVal={setRaza} hist={hist} c={c.pin === 'tr' ? 'var(--alb)' : CUL[c.pin]} />}
     <div class="hd"><button onClick={inapoi} aria-label="Înapoi"><Inapoi /></button><h1>{s.n}</h1></div>
     {s.tabs && <div class="tb" role="tablist">{s.tabs.map(([k, n]) => <button role="tab" aria-selected={tab === k} class={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{n}</button>)}</div>}
     <div class="scr">{inRaza.slice(0, 80).map(rand)}
       {!inRaza.length && <p class="gol">{raza === 1 ? 'Nimic la un minut de mers.' : `Nimic la ${raza} minute de mers.`}</p>}
-      {inRaza.length < 6 && lista.length > inRaza.length && <><div class="dep">{inRaza.length ? 'Mai departe' : 'Cele mai apropiate'}</div>{lista.slice(inRaza.length, inRaza.length + 6).map(rand)}</>}
+      {inRaza.length < (c.id === 'vaz' ? 60 : 6) && lista.length > inRaza.length && <><div class="dep">{inRaza.length ? 'Mai departe' : 'Cele mai apropiate'}</div>{lista.slice(inRaza.length, inRaza.length + (c.id === 'vaz' ? 60 : 6)).map(rand)}</>}
       {inRaza.length > 80 && <p class="gol">Primele 80 din {inRaza.length}. Micșorează minutele de pe riglă ca să alegi mai ușor.</p>}</div></Panou>;
 }
 
 function Alaturi({ baza, x, alege }: { baza: Baza; x: Loc; alege: (x: Loc) => void }) {
   const a = useMemo(() => (x.fel === 'loc' ? baza.aproape(x) : []), [x]); if (!a.length) return null;
-  return <div class="ac"><small>La aceeași adresă</small>{a.map(y => { const c = catOf(y.sub)!; return <button onClick={() => alege(y)}><Ico n={c.icon} s={22} c={CUL[c.pin]} /><b>{y.n}</b></button>; })}</div>;
+  return <div class="ac"><small>La aceeași adresă</small>{a.map(y => { const c = catOf(y.sub)!; return <button onClick={() => alege(y)}><Mini k={'c-' + c.id} s={34} /><b>{y.n}</b></button>; })}</div>;
 }
 
 function Mers({ nav, w, acc, x, simulat, total, pasi, comenzi, stop }: { nav: Stare; w: number; acc: number; x: Loc; simulat: boolean; total: number; pasi: Pas[]; comenzi: any; stop: () => void }) {
@@ -251,7 +252,7 @@ function Cauta({ baza, poz, inchide, alege, cuGps, punct }: { baza: Baza; poz: P
   useEffect(() => { i.current?.focus(); }, []);
   return <section class="cauta"><div class="ci"><button onClick={inchide} aria-label="Înapoi"><Inapoi /></button><input ref={i} type="search" enterkeyhint="search" autocomplete="off" autocorrect="off" placeholder="Caută un loc sau o stradă" value={q} onInput={e => setQ(e.currentTarget.value)} /></div>
     <div class="scr">{q.trim().length < 2 ? <>{!DEMO && <button class="ro" onClick={cuGps}><Ico n="gps-fix" s={25} c="var(--alb)" /><b>Locația mea</b></button>}<button class="ro" onClick={punct}><Ico n="map-pin" s={25} c="var(--alb)" /><b>Alege un punct pe hartă</b></button></>
-      : r.length ? r.map(x => { const c = catOf(x.sub); return <button class="li c" onClick={() => alege(x)}><Ico n={x.fel === 'strada' ? 'road-horizon' : c?.icon ?? 'map-pin'} s={24} c={c ? CUL[c.pin] : 'var(--gri)'} /><div class="nm"><b>{x.n}</b>{x.mod ? <span class="lns"><small>{FEL[x.mod]}</small><Linii x={x} max={5} /></span> : <small>{x.a || (x.fel === 'strada' ? 'Stradă' : FEL[x.sub] ?? '')}</small>}</div><div class="rr">{poz && isFinite(x.d) ? `${minute(x.d)} min` : ''}</div></button>; })
+      : r.length ? r.map(x => { const c = catOf(x.sub); return <button class="li c" onClick={() => alege(x)}>{x.poza ? <Mini k={x.poza} s={44} /> : c ? <Mini k={'c-' + c.id} s={40} /> : <Ico n={x.fel === 'strada' ? 'road-horizon' : 'map-pin'} s={24} c="var(--gri)" />}<div class="nm"><b>{x.n}</b>{x.mod ? <span class="lns"><small>{FEL[x.mod]}</small><Linii x={x} max={5} /></span> : <small>{x.text || x.a || (x.fel === 'strada' ? 'Stradă' : FEL[x.sub] ?? '')}</small>}</div><div class="rr">{poz && isFinite(x.d) ? `${minute(x.d)} min` : ''}</div></button>; })
         : <p class="gol">Nu găsesc „{q}” în zona acoperită.</p>}</div></section>;
 }
 

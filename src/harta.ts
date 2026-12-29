@@ -5,6 +5,8 @@ import { dist, toLL, type P, type Path } from './graf';
 import { bucata, punct, scurt } from './ghid';
 import { catOf, gz, url, type Baza, type Loc } from './date';
 import { FC, MPP, TEME, line, stil as deseneaza, type Stil } from './stiluri';
+import { zonaDeMers } from './zona';
+import MINI from './mini.json';
 
 ml.setWorkerUrl(workerUrl);
 export const LINII: Record<string, string> = { M1: '#F5C400', M2: '#1433E6', M3: '#E0262B', M4: '#1F9D55', M5: '#F27A1A' };
@@ -15,6 +17,16 @@ function cutie() {
   return { data: x.getImageData(0, 0, w, w), opt: { pixelRatio: s, stretchX: [[10 * s, 14 * s]] as [number, number][], stretchY: [[10 * s, 14 * s]] as [number, number][], content: [6 * s, 6 * s, 18 * s, 18 * s] as [number, number, number, number] } };
 }
 
+/** semnul mic de metrou de pe hartă */
+function emu() {
+  const s = 3, w = 24 * s, c = document.createElement('canvas'); c.width = c.height = w; const x = c.getContext('2d')!;
+  x.shadowColor = '#12141C66'; x.shadowBlur = 2 * s; x.shadowOffsetY = s; x.fillStyle = '#fff'; x.beginPath(); x.roundRect(2 * s, 2 * s, 20 * s, 20 * s, 6.5 * s); x.fill(); x.shadowColor = 'transparent';
+  x.fillStyle = '#1433E6'; x.beginPath(); x.roundRect(3.7 * s, 3.7 * s, 16.6 * s, 16.6 * s, 5 * s); x.fill();
+  x.strokeStyle = '#fff'; x.lineWidth = 2.5 * s; x.lineJoin = 'round'; x.lineCap = 'round'; x.beginPath(); x.moveTo(8 * s, 15.6 * s); x.lineTo(8 * s, 8.6 * s); x.lineTo(12 * s, 13.2 * s); x.lineTo(16 * s, 8.6 * s); x.lineTo(16 * s, 15.6 * s); x.stroke();
+  return x.getImageData(0, 0, w, w);
+}
+export const CULORI: Record<string, string> = { re: '#E93C18', ma: '#F5A300', tr: '#1433E6', fa: '#0B8A55', vz: '#A8326E', al: '#4A5163' };
+
 /** pe hartă numele lungi se scurtează la un cuvânt întreg; în listă rămân întregi */
 const peHarta = (n: string) => (n.length <= 26 ? n : n.slice(0, 24).replace(/\s+\S*$/, '').replace(/[\s,–-]+(and|și|si|de|la|&)?$/i, '') + '…');
 
@@ -24,7 +36,7 @@ export class Harta {
   map: ml.Map; gata: Promise<void>;
   private tu: ml.Marker; private tuEl: HTMLElement; private eticheta: HTMLElement;
   private pad = { top: 60, bottom: 300, left: 0, right: 0 }; private joase = false; private poze = false; private eu: P | null = null;
-  private ace: Ace[] = []; private izo = FC(); private raza = 10; private izoOn = true; private ruta: { path: Path; along: number } | null = null; private lin: GeoJSON.Feature[] = [];
+  private ace: Ace[] = []; private cont: P[][][] = []; private raza = 10; private izoOn = true; private ruta: { path: Path; along: number } | null = null; private lin: GeoJSON.Feature[] = [];
   onPin: (x: Loc) => void = () => {}; onMuta: () => void = () => {}; onGol: () => void = () => {};
 
   /** true cât timp are degetul pe hartă: atunci harta nu mai fuge după tine */
@@ -55,8 +67,8 @@ export class Harta {
     this.map.on('mousedown', () => { this.atins = 1; }); addEventListener('mouseup', () => { this.atins = 0; }); this.map.on('wheel', () => { this.zn = this.map.getZoom(); });
     this.map.on('click', e => {
       const b: [ml.PointLike, ml.PointLike] = [[e.point.x - 16, e.point.y - 6], [e.point.x + 16, e.point.y + 30]];
-      const f = this.map.queryRenderedFeatures(b, { layers: ['ace', 'etichete'] })[0];
-      const a = f && this.ace[f.properties.r as number]; if (a) this.onPin(a.x); else this.onGol();
+      const f = this.map.queryRenderedFeatures(b, { layers: ['etichete', 'ace', 'puncte', 'repere-poze', 'metrou'] })[0], l = f?.layer.id;
+      const a = !f ? null : l === 'repere-poze' ? this.baza.repere[f.properties.i as number] : l === 'metrou' ? this.baza.statii[f.properties.i as number] : this.ace[f.properties.i as number]?.x; if (a) this.onPin(a); else this.onGol();
     });
   }
   static placi = new Set<string>();
@@ -73,41 +85,56 @@ export class Harta {
     this.map.easeTo({ pitch: this.inc(50), duration: 600 });
   }
 
-  private imagini = new Map<string, ImageBitmap | HTMLImageElement>(); private rand = 0;
+  private imagini = new Map<string, ImageBitmap | HTMLImageElement | ImageData>(); private rand = 0;
   private imagine(n: string) {
     const m = this.map; if (m.hasImage(n)) return;
     if (n === 'gol') m.addImage(n, { width: 34, height: 58, data: new Uint8Array(34 * 58 * 4) });
     else if (n === 'cutie') { const c = cutie(); m.addImage(n, c.data, c.opt); }
+    else if (n === 'emu') m.addImage(n, emu(), { pixelRatio: 3 });
     else { const i = this.imagini.get(n); if (i) m.addImage(n, i, { pixelRatio: 3 }); }
   }
   /** pune la loc tot ce ține de aplicație, după fiecare schimbare de hartă */
   private async pune() {
     const m = this.map, rand = ++this.rand; this.poze = false;
-    this.src('izo', this.izo); this.arataRaza(this.raza, this.izoOn); this.deseneazaRuta(); this.src('linii', FC(this.lin)); this.inaltimi();
-    await Promise.all(['ac-re', 'ac-ma', 'ac-tr', 'ac-fa', 'ac-al', 'metrou'].filter(n => !this.imagini.has(n)).map(async n => { this.imagini.set(n, (await m.loadImage(url(`sprite/${n}.png`))).data); }));
+    this.arataRaza(this.raza, this.izoOn); this.locuriFixe(); this.deseneazaRuta(); this.src('linii', FC(this.lin)); this.inaltimi();
+    await Promise.all(['ac-re', 'ac-ma', 'ac-tr', 'ac-fa', 'ac-al', 'ac-vz', 'metrou'].filter(n => !this.imagini.has(n)).map(async n => { this.imagini.set(n, (await m.loadImage(url(`sprite/${n}.png`))).data); }).concat(this.imagini.has('mini-ateneu') ? [] : this.miniaturi()));
     if (rand !== this.rand) return; // între timp a fost aleasă altă hartă
-    for (const n of ['gol', 'cutie', ...this.imagini.keys()]) this.imagine(n);
-    this.poze = true; this.deseneazaAce(); this.obstacol();
+    for (const n of ['gol', 'cutie', 'emu', ...this.imagini.keys()]) this.imagine(n);
+    this.poze = true; this.deseneazaAce(); this.obstacol(); this.locuriFixe(); this.liniste();
   }
-  private src(id: string, d: GeoJSON.FeatureCollection) { if (!this.poze && (id === 'ace' || id === 'eu')) return; (this.map.getSource(id) as ml.GeoJSONSource | undefined)?.setData(d); }
+  /** pozele mici vin toate într-un singur fișier; aici le tăiem */
+  private async miniaturi() {
+    const f = (await this.map.loadImage(url('sprite/mini.webp'))).data, c = document.createElement('canvas'), s = MINI.c, x = (c.width = c.height = s, c.getContext('2d', { willReadFrequently: true })!);
+    MINI.chei.forEach((k, i) => { if (k.startsWith('c-')) return; x.clearRect(0, 0, s, s); x.drawImage(f, (i % MINI.col) * s, Math.floor(i / MINI.col) * s, s, s, 0, 0, s, s); this.imagini.set('mini-' + k, x.getImageData(0, 0, s, s)); });
+  }
+  /** clădirile faimoase, cartierele și semnele de metrou; cele alese ca ținte au acul lor */
+  private locuriFixe() {
+    const pt = (p: P, properties: Record<string, unknown>): GeoJSON.Feature => ({ type: 'Feature', properties, geometry: { type: 'Point', coordinates: toLL(p) } }), scos = new Set(this.ace.map(a => a.x.id)), metrou = this.ace.some(a => a.x.mod === 'm');
+    this.src('zone', FC(this.baza.zone.map(z => pt(z.p, { n: z.n, k: z.k }))));
+    this.src('metrou', FC(metrou ? [] : this.baza.statii.flatMap((x, i) => (x.mod === 'm' ? [pt(x.pts[0], { i, n: x.n })] : []))));
+    this.src('repere', FC(this.baza.repere.flatMap((x, i) => (scos.has(x.id) ? [] : [pt(x.loc!, { i, n: x.n, z: x.poza, r: x.rang, m: x.mare })]))));
+  }
+  private src(id: string, d: GeoJSON.FeatureCollection) { if (!this.poze && ['ace', 'eu', 'repere', 'metrou'].includes(id)) return; (this.map.getSource(id) as ml.GeoJSONSource | undefined)?.setData(d); }
 
   padding(top: number, bottom: number, right = 0) { this.pad = { top, bottom, left: 0, right }; }
   /** pionul e un element HTML; un simbol invizibil ține numele departe de el */
   private obstacol() { this.src('eu', FC(this.eu ? [{ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: toLL(this.eu) } }] : [])); }
   tuEsti(p: P, eticheta = '') { if (!this.eu || dist(this.eu, p) > 4) { this.eu = p; this.obstacol(); } this.tu.setLngLat(toLL(p)); if (!this.tuEl.isConnected) this.tu.addTo(this.map); this.eticheta.textContent = scurt(eticheta); this.eticheta.hidden = !eticheta; }
   ascundeTu(da: boolean) { this.tuEl.style.visibility = da ? 'hidden' : ''; }
-  izocron(d: GeoJSON.FeatureCollection) { this.izo = d; this.src('izo', d); }
+  /** contururile pentru fiecare minut (vezi zona.ts) */
+  contururi(c: P[][][]) { this.cont = c; this.arataRaza(this.raza, this.izoOn); }
   arataRaza(r: number, on = true) {
-    this.raza = r; this.izoOn = on; if (!this.map.getLayer('izo')) return;
-    const c = this.T.cerc;
-    this.map.setLayoutProperty('izo', 'visibility', on ? 'visible' : 'none');
-    if (on) this.map.setPaintProperty('izo', 'line-color', ['step', ['get', 'm'], ['interpolate', ['linear'], ['get', 'm'], 0, c[0], r * .35, c[1], r * .72, c[2], r, c[3]], r + .01, 'rgba(0,0,0,0)'] as any);
+    this.raza = r; this.izoOn = on; if (!this.map.getLayer('izo-margine')) return;
+    this.src('izo', FC(on && this.cont.length ? zonaDeMers(this.cont, r, this.baza.meta.zona) : []));
   }
-  puneAce(a: Ace[]) { this.ace = a; this.deseneazaAce(); }
+  puneAce(a: Ace[]) { this.ace = a; this.deseneazaAce(); this.locuriFixe(); this.liniste(); }
+  /** când harta e plină de puncte, clădirile faimoase rămân, dar fără nume */
+  private liniste() { if (this.map.getLayer('repere-poze')) this.map.setPaintProperty('repere-poze', 'text-opacity', this.ace.filter(a => !a.mare).length > 12 ? 0 : 1); }
   private deseneazaAce() {
-    const e = this.ace.filter(a => a.t).map(a => a.x.pts[0][0]), x0 = Math.min(...e, this.eu?.[0] ?? e[0]), lat = Math.max(...e, this.eu?.[0] ?? e[0]) - x0;
+    const pe = (x: Loc) => x.loc ?? x.pts[0];
+    const e = this.ace.filter(a => a.t).map(a => pe(a.x)[0]), x0 = Math.min(...e, this.eu?.[0] ?? e[0]), lat = Math.max(...e, this.eu?.[0] ?? e[0]) - x0;
     const parte = (x: number) => (e.length < 2 || !lat ? 0 : (x - x0) / lat > .58 ? 1 : (x - x0) / lat < .3 ? 0 : 2); // pe ce parte a ecranului e acul
-    this.src('ace', FC(this.ace.map(({ x, mare, t }, r) => ({ type: 'Feature', properties: { r, i: x.mod === 'm' ? 'metrou' : 'ac-' + (catOf(x.sub)?.pin ?? 'al'), s: mare ? 1 : .5, ...(t ? { t: peHarta(t), d: e.length < 2 ? 2 : parte(x.pts[0][0]) } : {}) }, geometry: { type: 'Point', coordinates: toLL(x.pts[0]) } }))));
+    this.src('ace', FC(this.ace.map(({ x, mare, t }, r) => ({ type: 'Feature', properties: { r, i: r, z: x.mod === 'm' ? 'metrou' : x.poza && x.loc ? 'mini-' + x.poza : 'ac-' + (catOf(x.sub)?.pin ?? 'al'), m: mare, s: 1, c: CULORI[catOf(x.sub)?.pin ?? 'al'], ...(t ? { t: peHarta(t), d: x.poza && x.loc ? 3 : e.length < 2 ? 2 : parte(pe(x)[0]) } : {}) }, geometry: { type: 'Point', coordinates: toLL(pe(x)) } }))));
   }
   liniiMetrou(tab: string | null) {
     this.lin = tab === null ? [] : Object.entries(this.baza.linii).filter(([k]) => !tab || k === tab).map(([k, p]) => line(p, { c: LINII[k], o: tab ? 0 : k === 'M3' ? 5 : 0 }));
@@ -147,10 +174,11 @@ export class Harta {
   jos(da: boolean) { if (da !== this.joase) { this.joase = da; this.inaltimi(); } }
   private inaltimi() {
     const m = this.map; if (!m.getLayer('cladiri')) return; const j = this.joase;
-    m.setPaintProperty('cladiri', 'fill-extrusion-height', j ? ['min', ['get', 'h'], ['+', 5, ['*', ['get', 'h'], .07]]] as any : ['get', 'h']);
+    const h: any = j ? ['min', ['get', 'h'], ['+', 5, ['*', ['get', 'h'], .07]]] : ['get', 'h'];
+    m.setPaintProperty('cladiri', 'fill-extrusion-height', h); m.setPaintProperty('tigla', 'fill-extrusion-base', h); m.setPaintProperty('tigla', 'fill-extrusion-height', ['+', h, .9]);
     m.setPaintProperty('copaci', 'fill-extrusion-height', j ? ['*', ['get', 'h'], .7] as any : ['get', 'h']);
     m.setPaintProperty('umbre', 'fill-opacity', this.T.umbraO * (j ? .4 : 1));
-    for (const [id, da] of [['cladiri', !this.plat], ['copaci', !this.plat], ['umbre', !this.plat], ['plat', this.plat]] as const) m.setLayoutProperty(id, 'visibility', da ? 'visible' : 'none');
+    for (const [id, da] of [['cladiri', !this.plat], ['tigla', !this.plat], ['repere', !this.plat], ['copaci', !this.plat], ['umbre', !this.plat], ['plat', this.plat], ['repere-plat', this.plat]] as const) m.setLayoutProperty(id, 'visibility', da ? 'visible' : 'none');
   }
 }
 export { punct };

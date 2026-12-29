@@ -2,14 +2,16 @@
 
   python tools/date.py <folder cu *.parquet> <folder de lucru>
 
-Scrie direct în public/data: graf.bin.gz, strazi.json, locuri.json, statii.json
+Scrie direct în public/data: graf.bin.gz, strazi.json, locuri.json, statii.json, repere.json
 și în folderul de lucru: straturile GeoJSON din care tools/placi.mjs face harta.
 """
-import sys, math, json, gzip, random, re, time, unicodedata, collections as C
+import sys, math, json, gzip, pickle, random, re, time, unicodedata, collections as C
 import numpy as np, pyarrow.parquet as pq, shapely, networkx as nx
 from shapely import STRtree
 from shapely.geometry import Point, LineString, Polygon, box
 from shapely.ops import substring, unary_union
+sys.path.insert(0, 'tools')
+import repere as RP
 
 SRC, TMP = sys.argv[1], sys.argv[2]
 OUT = 'public/data'
@@ -137,11 +139,12 @@ dump('copaci', [(crown(g, 2.1+random.random()*1.5), dict(h=round(5+random.random
 
 # ------------------------------------------------------------------ clădiri și umbre
 maj = unary_union([g for g, p, _ in roads if p['k'] <= 2]); shapely.prepare(maj)
-bl = []
-for x in T('building', ['geometry', 'height', 'num_floors', 'is_underground']):
+bl = []; toate = []
+for x in T('building', ['id', 'names', 'geometry', 'height', 'num_floors', 'is_underground']):
     if x['is_underground']: continue
     g = G(x['geometry'])
     if not g.intersects(AREA): continue
+    toate.append(dict(id=x['id'], g=g, n=name(x)))
     for p in polys(g):
         p = p.simplify(.2)
         if p.area < 8 or not p.is_valid: continue
@@ -154,13 +157,46 @@ for x in T('building', ['geometry', 'height', 'num_floors', 'is_underground']):
         elif a > 350: h = 11+r*10
         elif a > 140: h = 8+r*6
         else: h = 5+r*4
-        bl.append((p, round(min(h, 150), 1), int(x['height'] is None and x['num_floors'] is None)))
+        bl.append((p, round(min(h, 150), 1), int(x['height'] is None and x['num_floors'] is None), x['id'][:8]))
 log('clădiri', len(bl), 'cu înălțime estimată', sum(b[2] for b in bl))
-dump('cladiri', [(p, dict(h=h, t=i % 4, a=1 if p.area > 90 else 0)) for i, (p, h, _) in enumerate(bl)])
+# clădirile faimoase au modelul lor (tools/repere.py), făcut din prisme colorate
+parti = [dict(x, g=G(x['geometry'])) for x in T('building_part', ['building_id', 'height', 'min_height', 'is_underground', 'roof_shape', 'roof_height', 'geometry'])]
+def cheie(r):
+    if r[1]: return r[1] if isinstance(r[1], str) else ((r[1][0]-X0)*KX, (r[1][1]-Y0)*KY)
+    if r[0] == 'cotroceni': return next(b['id'][:8] for b in toate if b['n'] == 'Palatul Cotroceni')
+    q = Point((26.10221-X0)*KX, (44.43475-Y0)*KY); return min(toate, key=lambda b: b['g'].distance(q))['id'][:8]
+faima = {r[0]: (cheie(r), r) for r in RP.LISTA}; ale_lor = {i for k, _ in faima.values() if isinstance(k, str) for i in k.split()}
+casa = lambda p, h: p.area < 420 and h < 15                     # acoperișuri din țiglă, pe case
+dump('cladiri', [(p, dict(h=h, t=i % 4, a=1 if p.area > 90 else 0, **({'c': 1} if casa(p, h) else {}))) for i, (p, h, _, k) in enumerate(bl) if k not in ale_lor])
+pr = []; repere = []
+for k, (i, r) in faima.items():
+    b, pp = RP.gaseste(toate, parti, i); m = RP.model(r, b, pp); g = unary_union([x[0] for x in m]) if r[0] != 'parlament' else b['g']; c = g.centroid if g.convex_hull.contains(g.centroid) else g.representative_point()
+    pr += [(q, dict(c=col, h=z1, r=k, **({'b': z0} if z0 else {}))) for q, z0, z1, col, _ in RP.etaje(m, k)]
+    a = math.radians(RP.INTRARE.get(k, r[5]-13)); raza = LineString([(c.x, c.y), (c.x+400*math.sin(a), c.y+400*math.cos(a))]); u = raza.intersection(g.convex_hull); e = u.coords[-1]
+    e = (e[0]+7*math.sin(a), e[1]+7*math.cos(a)) if u.length > 26 else (c.x, c.y)
+    repere.append(dict(k=k, n=r[2], c=r[3], r=r[6], t=r[7], p=[round(c.x), round(c.y)], i=[[round(e[0]), round(e[1])]], h=round(max(x[2] for x in m)), m=round(max(max(x[2] for x in m), math.sqrt(g.minimum_rotated_rectangle.area)))))
+dump('repere', pr)
+pickle.dump({**RP.obiecte(), **{k: (RP.poza(r, *RP.gaseste(toate, parti, i)), r[5]) for k, (i, r) in faima.items()}}, open(f'{TMP}/modele.pkl', 'wb'))   # pentru tools/miniaturi.py
+# parcurile n-au o singură intrare: fiecare alee care le trece marginea e una
+lu_n = [(G(x['geometry']), name(x)) for x in T('land_use', ['geometry', 'names'])]+[(G(x['geometry']), name(x)) for x in T('infrastructure', ['geometry', 'names'])]; lu_n = [(shapely.make_valid(Polygon(g.exterior) if g.geom_type == 'Polygon' else g), n) for g, n in lu_n if n and g.area > 5000]
+umbla = [e for u, v, d in W.edges(data=True) if u in main for e in (edges[d['i']][2],)]; ut = STRtree(umbla)
+for k, lon, lat, n, c, poza, rang, text in RP.LOCURI:
+    q = Point((lon-X0)*KX, (lat-Y0)*KY); z = [g for g, _ in lu_n if g.contains(q)]; intr = []
+    if c == RP.PAR or k in ('satului', 'bellu'):
+        z = min(z, key=lambda g: g.area); mg = z.boundary
+        for j in ut.query(mg, predicate='intersects'):
+            for pt in shapely.get_parts(umbla[j].intersection(mg)):
+                pt = pt.centroid
+                if AREA.contains(pt) and all(math.dist((pt.x, pt.y), o) > 45 for o in intr): intr.append((pt.x, pt.y))
+        if k == 'satului': s0 = Point((26.0755-X0)*KX, (44.4724-Y0)*KY); intr = sorted(intr, key=lambda o: s0.distance(Point(o)))[:1]
+    log('loc', k, 'intrări', len(intr))
+    repere.append(dict(k=k, n=n, c=c, r=rang, t=text, p=[round(q.x), round(q.y)], i=[[round(a), round(b)] for a, b in intr] or [[round(q.x), round(q.y)]], z=poza))
+json.dump(dict(locuri=repere, zone=[dict(p=[round((a-X0)*KX), round((b-Y0)*KY)], n=n, k=k) for a, b, n, k in RP.ZONE]), open(f'{OUT}/repere.json', 'w'), ensure_ascii=False, separators=(',', ':'))
+log('repere', len(repere), 'prisme', len(pr))
 AZ, K = math.radians(250), .62                    # de unde bate soarele și cât de lungă e umbra
 dx, dy = -math.sin(AZ)*K, -math.cos(AZ)*K
 cell = C.defaultdict(list); S = 500
-for p, h, _ in bl:
+for p, h, *_ in bl:
     h = min(h, 60); ax, ay = dx*h, dy*h; c = np.asarray(p.exterior.simplify(.8).coords)
     q = [Polygon([c[i], c[i+1], c[i+1]+[ax, ay], c[i]+[ax, ay]]) for i in range(len(c)-1)]
     s = unary_union([z for z in q if z.is_valid and z.area > .1]+[p])
