@@ -2,6 +2,8 @@
 
 Ce ai în jur, în minute de mers. Prima versiune: centrul Bucureștiului și cartierele din jur (aprox. 12,7 × 8,9 km).
 
+Aplicația online: https://candidatucristian.github.io/aproape/ (se actualizează singură la fiecare schimbare pe `master`)
+
 ## Ce face
 - arată restaurante, magazine, stații, farmacii, bănci și benzinării, ordonate după minutele de mers;
 - desenează drumul pe jos până la locul ales, pe străzile reale;

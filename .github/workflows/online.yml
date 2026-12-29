@@ -6,8 +6,6 @@ permissions: { contents: read, pages: write, id-token: write }
 concurrency: { group: pages, cancel-in-progress: true }
 jobs:
   online:
-    # pornește abia după ce GitHub Pages e activat în Settings → Pages
-    if: github.event.repository.has_pages || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     environment: { name: github-pages, url: '${{ steps.pune.outputs.page_url }}' }
     steps:
