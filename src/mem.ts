@@ -1,0 +1,1 @@
+export const mem = { get: (k: string) => { try { return localStorage.getItem('aproape.' + k); } catch { return null; } }, set: (k: string, v: string) => { try { localStorage.setItem('aproape.' + k, v); } catch { /* navigare privată */ } } };

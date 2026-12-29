@@ -1,5 +1,5 @@
 import type { Dir } from './ghid';
-const raw = import.meta.glob('/node_modules/@phosphor-icons/core/assets/fill/{fork-knife,basket,train-simple,first-aid,bank,gas-pump,person-simple-walk,phone,globe-simple,play,map-pin,gps-fix,path,warning,magnifying-glass,road-horizon}-fill.svg', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
+const raw = import.meta.glob('/node_modules/@phosphor-icons/core/assets/fill/{fork-knife,basket,train-simple,first-aid,bank,gas-pump,person-simple-walk,phone,globe-simple,play,map-pin,gps-fix,path,warning,magnifying-glass,road-horizon,stack}-fill.svg', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
 const G: Record<string, string> = {};
 for (const [k, v] of Object.entries(raw)) G[k.split('/').pop()!.replace('-fill.svg', '')] = v.replace(/^[\s\S]*?<svg[^>]*>/, '').replace('</svg>', '');
 export const Ico = ({ n, s = 24, c }: { n: string; s?: number; c?: string }) => <svg width={s} height={s} viewBox="0 0 256 256" fill="currentColor" style={c ? { color: c } : undefined} aria-hidden="true" dangerouslySetInnerHTML={{ __html: G[n] ?? '' }} />;

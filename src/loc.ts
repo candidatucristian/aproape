@@ -11,10 +11,13 @@ export class Gps {
   start(cb: (c: Citire) => void, err: (e: EroareGps) => void) {
     if (!('geolocation' in navigator) || !isSecureContext) { err('lipsa'); return; }
     this.stop();
-    this.id = navigator.geolocation.watchPosition(
-      g => { this.t = Date.now(); this.spus = false; cb({ lon: g.coords.longitude, lat: g.coords.latitude, acc: g.coords.accuracy, t: g.timestamp }); },
-      // o citire ratată nu înseamnă semnal pierdut: spun abia după 15 secunde fără poziție, o singură dată
-      e => { if (e.code === 1) return err('refuzat'); if (this.spus || Date.now() - this.t < 15000) return; this.spus = true; err('indisponibil'); },
+    const bine = (g: GeolocationPosition) => { this.t = Date.now(); this.spus = false; cb({ lon: g.coords.longitude, lat: g.coords.latitude, acc: g.coords.accuracy, t: g.timestamp }); };
+    this.id = navigator.geolocation.watchPosition(bine,
+      // când stai pe loc, telefonul poate să tacă fără să fi pierdut semnalul: mai întreb o dată, apoi spun, o singură dată
+      e => {
+        if (e.code === 1) return err('refuzat'); if (this.spus || Date.now() - this.t < 15000) return;
+        const id = this.id; navigator.geolocation.getCurrentPosition(g => { if (id === this.id) bine(g); }, () => { if (id !== this.id || this.spus || Date.now() - this.t < 15000) return; this.spus = true; err('indisponibil'); }, { enableHighAccuracy: true, maximumAge: 10000, timeout: 10000 });
+      },
       { enableHighAccuracy: true, maximumAge: 1000, timeout: 20000 });
   }
   stop() { if (this.id !== null) navigator.geolocation.clearWatch(this.id); this.id = null; }

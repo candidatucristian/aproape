@@ -3,6 +3,8 @@ import { App } from './app';
 import { Baza, DEMO, url } from './date';
 import { Harta } from './harta';
 import { Logo } from './icoane';
+import { mem } from './mem';
+import { TEME, type Stil } from './stiluri';
 import './stil.css';
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -16,8 +18,8 @@ async function start() {
   render(<Splash />, $('splash'));
   try {
     const [baza, placi] = await Promise.all([Baza.load(() => {}), fetch(url('data/placi.json')).then(r => r.json() as Promise<string[]>)]);
-    Harta.placi = new Set(placi);
-    const harta = new Harta($('harta'), baza, noapte());
+    Harta.placi = new Set(placi); const stil = mem.get('stil') ?? 'macheta';
+    const harta = new Harta($('harta'), baza, noapte(), stil in TEME && stil !== 'machetaN' ? stil as Stil : 'macheta', mem.get('plat') === '1');
     const schimba = () => { const n = noapte(); $h.classList.toggle('noapte', n); harta.tema(n); };
     mq.addEventListener('change', schimba); new MutationObserver(schimba).observe($h, { attributeFilter: ['data-theme'] });
     render(<App baza={baza} harta={harta} />, $('ui'));
