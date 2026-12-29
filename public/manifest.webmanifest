@@ -1,0 +1,2 @@
+{ "name": "Aproape", "short_name": "Aproape", "lang": "ro", "description": "Ce ai în jur, în minute de mers.", "start_url": "./", "scope": "./", "display": "standalone", "orientation": "portrait", "background_color": "#1433E6", "theme_color": "#1433E6",
+  "icons": [{ "src": "icon-192.png", "sizes": "192x192", "type": "image/png" }, { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" }, { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }] }
