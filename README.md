@@ -1,17 +1,20 @@
 # Aproape
 
-Ce ai în jur, în minute de mers. Prima versiune: centrul Bucureștiului și cartierele din jur (aprox. 12,7 × 8,9 km).
+Ce ai în jur, în minute de mers, și cum ajungi acolo. Acoperă tot Bucureștiul și marginile lui (aprox. 22,5 × 24,4 km).
 
 Aplicația online: https://candidatucristian.github.io/aproape/ (se actualizează singură la fiecare schimbare pe `master`)
 
 ## Ce face
 - arată restaurante, magazine, stații, farmacii, bănci și benzinării, ordonate după minutele de mers;
-- arată pe hartă 45 de locuri cunoscute (Ateneul, Arcul de Triumf, Palatul Parlamentului, parcuri, muzee), cu poză mică de departe și clădire 3D colorată de aproape;
-- desenează drumul pe jos până la locul ales, pe străzile reale;
+- arată pe hartă 56 de locuri cunoscute (Ateneul, Arcul de Triumf, Casa Presei, Mogoșoaia, parcuri, muzee), cu poză mică de departe și clădire 3D colorată de aproape;
+- arată drumul până la locul ales pe jos, cu mașina sau cu transportul în comun (metrou, tramvai, troleibuz, autobuz), pe străzile și liniile reale;
+- ține minte locurile tale (Acasă, Serviciu, prieteni) și pornește spre ele dintr-o apăsare;
+- găsește adrese cu număr;
+- întoarce harta după telefon, cu busola;
 - are cinci hărți (machetă, normală, geografie, satelit, noapte), văzute de sus (2D) sau în perspectivă (3D);
 - te ghidează pas cu pas, cu distanța actualizată din GPS, și reface drumul dacă o iei pe altă stradă;
-- merge și fără internet după prima deschidere;
-- nu trimite nicăieri locația: totul se calculează pe telefon.
+- merge și fără internet după prima deschidere; tot orașul se poate descărca din panoul „Harta”;
+- nu trimite nicăieri locația sau locurile salvate: totul se calculează și rămâne pe telefon.
 
 ## Pornire
 ```
@@ -24,7 +27,14 @@ node tools/proba.mjs   # pagina de probă fără GPS, în proba/
 GPS-ul cere o adresă `https://` (sau `localhost`).
 
 ## Date
-Overture Maps 2026-12-16.0, cu date © contribuitorii OpenStreetMap (ODbL). Se refac cu `tools/date.py`, apoi `node tools/placi.mjs`.
+Overture Maps 2026-12-16.0, cu date © contribuitorii OpenStreetMap (ODbL). Orarele: datele deschise TPBI (STB, Metrorex, STV, STCM, Regio Serv), în format GTFS, luate din Mobility Database, valabile de la 17 mai 2026.
+
+Se refac în ordinea asta:
+1. `python tools/date.py`: străzi, locuri, adrese, stații, straturile hărții;
+2. `python tools/auto.py <folder cu fișierele parquet>`: rețeaua pentru mașini, cu sensuri unice și viraje interzise;
+3. `python tools/transport.py <orar.zip>`: liniile, stațiile și cât de des trec;
+4. `python tools/fundal.py`: satelit și relief;
+5. `node tools/placi.mjs`: bucățile de hartă.
 
 Clădirile cunoscute sunt descrise în `tools/repere.py`: pe părțile lor din OpenStreetMap unde există (coloane, turnuri, cupole), iar unde nu, construite de noi pe conturul real. Culorile sunt alese de noi, nu măsurate. Pozele mici se fac din aceleași modele, cu Blender: `python tools/miniaturi.py <folder de lucru>/modele.pkl <folder poze>`, apoi încă o dată cu `--foaie`.
 
@@ -33,8 +43,9 @@ Fundalurile hărților „Satelit” și „Geografie” se refac cu `python too
 - relief și curbe de nivel: produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved. Altitudinea solului e estimată din model, fără clădiri.
 
 ## Ce lipsește, știut
-- orele de plecare și programul locurilor;
-- numerele liniilor la 312 stații (167 tramvai, 97 autobuz, 48 troleibuz), pentru că sursa nu le are;
-- intrările exacte de metrou;
-- modul auto și navigarea cu ecranul blocat;
+- traficul: minutele cu mașina sunt pentru o zi obișnuită;
+- poziția reală a autobuzelor: așteptarea e o medie, după cât de des trece linia la ora aceea;
+- vocea și navigarea cu ecranul blocat;
+- programul locurilor;
+- numerele de pe străzi vin din OpenStreetMap; unde lipsesc, aplicația spune că poziția e aproximativă;
 - unele înălțimi de clădiri sunt estimate.

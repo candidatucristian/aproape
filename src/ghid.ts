@@ -1,12 +1,12 @@
 // Indicațiile („la stânga pe…”) și urmărirea poziției pe traseu.
 import { dist, nearest, type P, type Path } from './graf';
 
-export type Dir = 'inainte' | 'stanga' | 'dreapta' | 'usor-stanga' | 'usor-dreapta' | 'intoarce' | 'sosire';
+export type Dir = 'inainte' | 'stanga' | 'dreapta' | 'usor-stanga' | 'usor-dreapta' | 'intoarce' | 'giratoriu' | 'sosire';
 export interface Pas { at: number; len: number; dir: Dir; street: string; text: string }
 
 export const scurt = (s: string) => s.replace(/^Bulevardul /, 'Bd. ').replace(/^Strada /, 'Str. ').replace(/^Șoseaua /, 'Șos. ').replace(/^Intrarea /, 'Intr. ');
 /** „Bd. Ion C. Brătianu” și „Bd. Ion Constantin Brătianu” sunt aceeași stradă */
-const cheie = (s: string) => { const w = s.split(' '); return s && w[0] + ' ' + w[w.length - 1]; };
+export const cheie = (s: string) => { const w = s.split(' '); return s && w[0] + ' ' + w[w.length - 1]; };
 const ang = (a: P, b: P, c: P) => { let d = Math.atan2(c[1] - b[1], c[0] - b[0]) - Math.atan2(b[1] - a[1], b[0] - a[0]); while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return (d * 180) / Math.PI; };
 
 /** Douglas-Peucker: indicii care contează */
@@ -77,21 +77,22 @@ export interface Stare { along: number; ramas: number; p: P; off: number; pas: P
 /** Ține minte unde ești pe traseu, de la o citire GPS la alta. */
 export class Urmarire {
   along = 0; private rau = 0;
-  constructor(public path: Path, public pasi: Pas[]) {}
+  /** cu mașina totul e mai larg: citiri mai rare, străzi mai late, oprești mai departe */
+  constructor(public path: Path, public pasi: Pas[], private auto = false) {}
   update(p: P, acc = 10): Stare {
     const { pts, cum, len } = this.path;
     // caut întâi în jurul locului unde eram, ca să nu sar pe o stradă paralelă
     let lo = 0, hi = pts.length - 1;
-    while (lo < pts.length - 2 && cum[lo + 1] < this.along - 40) lo++;
-    while (hi > lo + 1 && cum[hi - 1] > this.along + 160) hi--;
+    while (lo < pts.length - 2 && cum[lo + 1] < this.along - (this.auto ? 80 : 40)) lo++;
+    while (hi > lo + 1 && cum[hi - 1] > this.along + (this.auto ? 500 : 160)) hi--;
     let q = nearest(pts, p, lo, hi), base = cum[lo];
     if (q.off > 30 + acc / 2) { const all = nearest(pts, p); if (all.off < q.off - 15) { q = all; base = 0; } }
     this.along = base + q.at;
-    const lim = 28 + Math.min(acc, 60) / 2;
+    const lim = (this.auto ? 38 : 28) + Math.min(acc, 60) / 2;
     this.rau = q.off > lim ? this.rau + 1 : 0;
     const ramas = Math.max(0, len - this.along), end = pts[pts.length - 1];
     const pas = this.pasi.find(s => s.at > this.along + 3) ?? this.pasi[this.pasi.length - 1];
-    return { along: this.along, ramas, p: q.p, off: q.off, pas, panaLa: Math.max(0, pas.at - this.along), curs: this.curs(), pierdut: this.rau >= 3, ajuns: ramas < 12 || (dist(p, end) < 14 && ramas < 40) };
+    return { along: this.along, ramas, p: q.p, off: q.off, pas, panaLa: Math.max(0, pas.at - this.along), curs: this.curs(), pierdut: this.rau >= 3, ajuns: this.auto ? ramas < 25 : ramas < 12 || (dist(p, end) < 14 && ramas < 40) };
   }
   /** direcția traseului (grade, 0 = nord), privind puțin înainte */
   curs(): number { const a = punct(this.path, this.along), b = punct(this.path, Math.min(this.path.len, this.along + 16)); const c = dist(a, b) < 1 ? punct(this.path, Math.max(0, this.along - 10)) : a; return (Math.atan2(b[0] - c[0], b[1] - c[1]) * 180) / Math.PI; }
@@ -106,5 +107,6 @@ export function bucata(path: Path, a: number, b: number): P[] {
   return [punct(path, a), ...path.pts.filter((_, i) => path.cum[i] > a + .01 && path.cum[i] < b - .01), punct(path, b)];
 }
 
-/** 230 m, 1,2 km */
+/** 12 min, 1 h 40 min; 230 m, 1,2 km */
+export const durata = (min: number) => { const m = Math.max(1, Math.round(min)); return m < 90 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`; };
 export const metri = (m: number) => m < 995 ? `${m < 100 ? Math.round(m / 5) * 5 : Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(1).replace('.', ',')} km`;

@@ -1,8 +1,8 @@
 # Fundalurile hărților „Satelit” și „Geografie”: python tools/fundal.py
-#   satelit.webp  Sentinel-2 L2A, 28 iunie 2026, 10 m pe pixel (Copernicus, date deschise)
+#   sat/z/x/y.webp  Sentinel-2 L2A, 28 iunie 2026, 10 m pe pixel (Copernicus, date deschise)
 #   relief.webp   altitudinea solului din Copernicus DEM GLO-30, colorată ca într-un atlas
 #   curbe.json    curbe de nivel din 5 în 5 metri
-import json, math, os
+import json, math, os, shutil
 import numpy as np, rasterio, contourpy
 from PIL import Image, ImageFilter
 from rasterio.crs import CRS
@@ -22,10 +22,25 @@ def citeste(u, m, b=1):
 
 # ------------------------------------------------------------ satelit
 SC = 'https://sentinel-cogs.s3.us-west-2.amazonaws.com/sentinel-s2-l2a-cogs/35/T/MK/2026/6/S2C_35TMK_20260628_0_L2A/'
-rgb = np.stack([citeste(SC + f'B0{b}.tif', 10)[0] for b in (4, 3, 2)], -1)
-lo = np.percentile(rgb.reshape(-1, 3), .5, axis=0); hi = np.percentile(rgb.reshape(-1, 3), 99.3, axis=0).mean(); print('satelit', rgb.shape, lo, hi)
+# plăci de 512 px: nivelul 13 (6,8 m pe pixel, puțin mai fin decât imaginea) și, micșorate, 12, 11 și 10
+Z = 13; L = 2 * math.pi * 6378137 / 2 ** Z; o = math.pi * 6378137; T0, T1, U0, U1 = int((B[0] + o) // L), int((B[2] + o) // L), int((o - B[3]) // L), int((o - B[1]) // L)
+T0, U0 = T0 // 8 * 8, U0 // 8 * 8; T1, U1 = T1 // 8 * 8 + 7, U1 // 8 * 8 + 7; BB = (T0 * L - o, o - (U1 + 1) * L, (T1 + 1) * L - o, o - U0 * L); w, h = (T1 - T0 + 1) * 512, (U1 - U0 + 1) * 512
+def banda(b):
+    with rasterio.open(SC + f'B0{b}.tif') as s, WarpedVRT(s, crs=M, transform=from_bounds(*BB, w, h), width=w, height=h, resampling=Resampling.cubic) as v: return v.read(1).astype('f4')
+rgb = np.stack([banda(b) for b in (4, 3, 2)], -1)
+px = L / 512; nou = rgb[int((BB[3] - B[3]) / px):int((BB[3] - B[1]) / px):2, int((B[0] - BB[0]) / px):int((B[2] - BB[0]) / px):2].reshape(-1, 3)   # culorile se potrivesc după zona noastră
+lo = np.percentile(nou, .5, axis=0); hi = np.percentile(nou, 99.3, axis=0).mean(); print('satelit', rgb.shape, lo, hi)
 x = np.clip((rgb - lo * .85) / (hi - lo.mean() * .85), 0, None); x = np.clip(1 - np.exp(-1.9 * x), 0, 1) ** .82; g = x.mean(-1, keepdims=True); x = np.clip(g + (x - g) * 1.12, 0, 1)
-im = Image.fromarray((x * 255).astype('u1')); im = im.resize((im.width * 2, im.height * 2), Image.LANCZOS).filter(ImageFilter.UnsharpMask(2.4, 90, 2)); im.save(f'{OUT}/fundal/satelit.webp', quality=72, method=6)
+im = Image.fromarray((x * 255).astype('u1')); im = im.filter(ImageFilter.UnsharpMask(2, 90, 2)); n = tot = 0
+shutil.rmtree(f'{OUT}/fundal/sat', ignore_errors=True)
+for z in (13, 12, 11, 10):
+    k = 2 ** (13 - z); q = im if k == 1 else im.resize((im.width // k, im.height // k), Image.LANCZOS)
+    for i in range(q.width // 512):
+        for j in range(q.height // 512):
+            x, y = T0 // k + i, U0 // k + j; l = 2 * math.pi * 6378137 / 2 ** z; b = (x * l - o, o - (y + 1) * l, (x + 1) * l - o, o - y * l)
+            if b[2] <= B[0] or b[0] >= B[2] or b[3] <= B[1] or b[1] >= B[3]: continue
+            f = f'{OUT}/fundal/sat/{z}/{x}/{y}.webp'; os.makedirs(os.path.dirname(f), exist_ok=True); q.crop((i * 512, j * 512, i * 512 + 512, j * 512 + 512)).save(f, quality=70, method=6); n += 1; tot += os.path.getsize(f)
+print('plăci satelit', n, tot // 1024, 'KB')
 
 # ------------------------------------------------------------ relief
 d = None
@@ -43,8 +58,8 @@ h, w = sol.shape; f = []
 xs = B[0] + (np.arange(w) + .5) / w * (B[2] - B[0]); ys = B[3] - (np.arange(h) + .5) / h * (B[3] - B[1]); cg = contourpy.contour_generator(xs, ys, sol)
 for m in range(45, 120, 5):
     for l in cg.lines(m):
-        if len(l) < 24: continue
-        l = l[::3] if len(l) > 40 else l
+        if len(l) < 30: continue
+        l = l[::4] if len(l) > 40 else l
         f.append(dict(type='Feature', properties=dict(m=m), geometry=dict(type='LineString', coordinates=[[round(math.degrees(p[0] / 6378137), 5), round(math.degrees(2 * math.atan(math.exp(p[1] / 6378137)) - math.pi / 2), 5)] for p in l])))
 json.dump(dict(type='FeatureCollection', features=f), open(f'{OUT}/fundal/curbe.json', 'w'), separators=(',', ':'))
-for n in ('satelit.webp', 'relief.webp', 'curbe.json'): print(n, os.path.getsize(f'{OUT}/fundal/{n}') // 1024, 'KB')
+for n in ('relief.webp', 'curbe.json'): print(n, os.path.getsize(f'{OUT}/fundal/{n}') // 1024, 'KB')

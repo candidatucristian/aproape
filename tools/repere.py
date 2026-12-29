@@ -173,6 +173,20 @@ def m_renastere(b, p, m):
     x, y = b['xy']; m.pune(cerc(x, y, 9, 32), 0, .8, '#CFC7B6'); m.scara(.8, 27, '#FBF8F1', lambda t: drept(x, y, 3.4*(1-t)+.25, 3.4*(1-t)+.25, 20), 9)
     for i in range(3): m.pune(cerc(x, y, 2.2+(.5 if i == 1 else 0), 14), 16+i*.9, 16.9+i*.9, '#4A4038', 'coloana')
 
+def m_presei(b, p, m):
+    Z = '#EDE3CC'; f = b['g']; t = max((x for x in p if x['height']), key=lambda x: x['height']); q = t['g'].centroid; m.pune(f, 0, 9, Z)
+    m.parti([dict(x, height=x['height'] or 12) for x in p if x is not t], Z, '#9A9488', alt=lambda x, g, c, H: ('#F6EFDC', '#8A9298') if g.area < 150 else None)
+    c = lambda r, n=16: cerc(q.x, q.y, r, n)
+    m.pune(c(4.6), 70, 76, '#F6EFDC').pune(c(5.2), 76, 76.8, Z, 'cornisa'); m.con(c(4.2), 76.8, 14, '#C9A24A', 6); m.pune(c(.5, 8), 88, 104, '#C2402F', 'coloana')
+def m_romexpo(b, p, m):
+    c = b['g'].centroid; C = lambda r, n=48: cerc(c.x, c.y, r, n); A = '#C9D3DA'; m.pune(C(61), 0, 1.2, '#CFC7B6').pune(C(57), 1.2, 12, '#5F8296', 'geam')
+    for i in range(36): u = 2*math.pi*i/36; m.pune(cerc(c.x+59.4*math.cos(u), c.y+59.4*math.sin(u), 1.1, 8), 1.2, 12.5, '#FFFFFF', 'coloana')
+    m.pune(C(62.5), 12.5, 15.5, '#F4F2EC', 'cornisa'); m.scara(15.5, 5, '#E3E6E6', lambda t: C(61-13*t), 3); m.pune(C(47), 20.5, 22.5, '#5F8296', 'geam'); m.cupola(C(48), 22.5, 12, A, 8); m.pune(C(8, 20), 34, 37, '#F4F2EC', 'cornisa')
+def m_mogosoaia(b, p, m):
+    f = b['g']; m.palat(f, 11, '#CB7550', '#8A5138', 5.5, fel='ape'); m.pune(f.buffer(.4, join_style='mitre'), 5.2, 5.9, '#F3E4C6', 'cornisa'); x, y, L, l, u = axa(f); a = math.radians(u); v = np.array([-math.sin(a), math.cos(a)]); v = v*(1 if v[0] < 0 else -1)
+    k = np.array([x, y])+v*(l/2-2.5); m.palat(drept(*k, 16, 7, u), 12, '#D98A62', '#8A5138', 4, fel='ape'); w = np.array([math.cos(a), math.sin(a)])*7; e = k+v*4.4; m.coloane(e-w, e+w, 6, .55, 5.9, 10.6, '#F7EAD0')
+def m_baneasa(b, p, m): m.parti(p, '#F1EBDD', '#A9B2B6', alt=lambda x, g, c, H: ('#F8F4EA', '#7F97A6') if x['roof_shape'] == 'dome' or 1000 < g.area < 1200 else None)
+
 # ------------------------------------------------------------------ lista: cheie, id clădire, nume, ce e, model, spre ce azimut privește fața, rang (1 = se vede primul)
 MON, MUZ, BIS, PAR = 'mo', 'mz', 'bi', 'pr'
 LISTA = [
@@ -210,6 +224,10 @@ LISTA = [
     ('cotroceni', None, 'Palatul Cotroceni', MUZ, m_cotroceni, 112, 1, 'Reședința președintelui României, cu muzeu.'),
     ('universitate', '2e4359ac', 'Universitatea din București', MON, m_univ, 190, 3, 'Înființată în 1864, în centrul orașului.'),
     ('eroi', '0832b43d', 'Memorialul Eroilor Neamului', MON, m_mausoleu, 0, 2, 'Fostul Mausoleu din Parcul Carol, din 1963.'),
+    ('presei', 'b1973d89', 'Casa Presei Libere', MON, m_presei, 200, 1, 'Ridicată în anii ’50, înaltă de 104 m cu tot cu antenă.'),
+    ('romexpo', '9b3c072e', 'Romexpo', MON, m_romexpo, 200, 2, 'Centrul de expoziții al orașului, cu cupolă din anii ’60.'),
+    ('mogosoaia', 'e4bf181d', 'Palatul Mogoșoaia', MUZ, m_mogosoaia, 250, 1, 'Palat brâncovenesc din 1702, pe malul lacului.'),
+    ('baneasa', '017e79b1', 'Aeroportul Băneasa', MON, m_baneasa, 200, 2, 'Aerogară rotundă, de la mijlocul secolului trecut.'),
     ('renastere', (26.09705, 44.43868), 'Memorialul Renașterii', MON, m_renastere, 200, 3, 'În amintirea celor căzuți la Revoluția din 1989.'),
 ]
 LOCURI = [  # locuri fără clădire: cheie, lon, lat, nume, ce e, poza, rang, text
@@ -222,17 +240,27 @@ LOCURI = [  # locuri fără clădire: cheie, lon, lat, nume, ce e, poza, rang, t
     ('botanica', 26.06456, 44.43728, 'Grădina Botanică', PAR, 'parc', 2, 'Grădina Botanică „Dimitrie Brândză”, cu sere și muzeu.'),
     ('vacaresti', 26.1330, 44.4000, 'Parcul Natural Văcărești', PAR, 'parc-lac', 2, 'O deltă sălbatică între blocuri, cu păsări și lacuri.'),
     ('macca', 26.09815, 44.43345, 'Pasajul Macca-Villacrosse', MON, 'macca', 3, 'Pasaj acoperit cu sticlă galbenă, din 1891.'),
+    ('zoo', 26.10418, 44.51689, 'Grădina Zoologică', PAR, 'zoo', 1, 'Grădina Zoologică din București, lângă Pădurea Băneasa.'),
+    ('aviatie', 26.1098, 44.4772, 'Muzeul Aviației', MUZ, 'avion', 2, 'Avioane și elicoptere pe care le vezi de aproape.'),
+    ('morii', 26.0290, 44.4555, 'Lacul Morii', PAR, 'parc-lac', 1, 'Cel mai mare lac din oraș, pe Dâmbovița, lângă Crângași.'),
+    ('taberei', 26.0315, 44.4203, 'Parcul Drumul Taberei', PAR, 'parc-lac', 2, 'Parcul cu lac din mijlocul cartierului.'),
+    ('bazilescu', 26.03426, 44.48827, 'Parcul Bazilescu', PAR, 'parc', 3, 'Parcul din Bucureștii Noi, cu alei umbroase.'),
+    ('plumbuita', 26.13496, 44.46894, 'Parcul Plumbuita', PAR, 'parc-lac', 3, 'Parc pe malul lacului, lângă Mănăstirea Plumbuita.'),
+    ('padurea', 26.0880, 44.5215, 'Pădurea Băneasa', PAR, 'parc', 2, 'Pădurea de la marginea de nord a orașului.'),
     ('bellu', 26.0985, 44.4049, 'Cimitirul Bellu', MON, 'bellu', 3, 'Aici sunt mormintele lui Mihai Eminescu și I. L. Caragiale.'),
 ]
 PALATE = 'parlament cec victoria regal bcu cercul telefoane justitie bnr opera antipa taran enescu sutu cotroceni universitate gara catedrala sala'.split()
 # spre ce azimut e intrarea, unde nu e în fața din poză
-INTRARE = dict(parlament=90, catedrala=180, arena=250, gara=90, cotroceni=270, victoria=250, regal=95, tnb=225, biblioteca=0, justitie=5, antipa=100, taran=75, opera=184, universitate=180, sala=245, hotel=225)
-POZA = dict(parlament=(1.55,), gara=(1.5, 62), justitie=(1.45,), universitate=(1.4, 46), manuc=(1.45,), opera=(1.35,), cotroceni=(1.6,), antipa=(1.35,), taran=(1.3,), regal=(1.45, 60), bcu=(1.2,), cercul=(1.2,), sala=(1.25,), biblioteca=(1.25,), bnr=(1.3,), arena=(1.35,), tnb=(1.15,), victoria=(1.1,))
+# malul lacului și marginea pădurii pe unde se intră
+INTRARI = dict(morii=[(26.0393, 44.4492), (26.0398, 44.4540), (26.0366, 44.4590), (26.0302, 44.4610)], padurea=[(26.0866, 44.5168), (26.0870, 44.5205), (26.0893, 44.5148)], aviatie=[(26.1078, 44.4757)])
+INTRARE = dict(presei=200, romexpo=60, mogosoaia=95, baneasa=250, parlament=90, catedrala=180, arena=250, gara=90, cotroceni=270, victoria=250, regal=95, tnb=225, biblioteca=0, justitie=5, antipa=100, taran=75, opera=184, universitate=180, sala=245, hotel=225)
+POZA = dict(presei=(1.1,), romexpo=(1.5,), mogosoaia=(1.25,), baneasa=(1.6,), parlament=(1.55,), gara=(1.5, 62), justitie=(1.45,), universitate=(1.4, 46), manuc=(1.45,), opera=(1.35,), cotroceni=(1.6,), antipa=(1.35,), taran=(1.3,), regal=(1.45, 60), bcu=(1.2,), cercul=(1.2,), sala=(1.25,), biblioteca=(1.25,), bnr=(1.3,), arena=(1.35,), tnb=(1.15,), victoria=(1.1,))
 # numele care orientează: cartiere și piețe (lon, lat, nume, k: 1 cartier, 2 piață)
 ZONE = [(26.1008, 44.4316, 'Centrul Vechi', 1), (26.0640, 44.4330, 'Cotroceni', 1), (26.0985, 44.4530, 'Dorobanți', 1), (26.1010, 44.4625, 'Floreasca', 1), (26.1290, 44.4500, 'Obor', 1), (26.1400, 44.4170, 'Vitan', 1),
-        (26.1560, 44.4200, 'Titan', 1), (26.0330, 44.4210, 'Drumul Taberei', 1), (26.0300, 44.4350, 'Militari', 1), (26.0430, 44.4540, 'Crângași', 1), (26.0480, 44.4640, 'Giulești', 1), (26.0700, 44.4130, 'Rahova', 1), (26.0780, 44.4030, 'Ferentari', 1),
-        (26.1210, 44.4610, 'Tei', 1), (26.1430, 44.4640, 'Colentina', 1), (26.1640, 44.4480, 'Pantelimon', 1), (26.1320, 44.4290, 'Dristor', 1), (26.0690, 44.4640, 'Domenii', 1), (26.0660, 44.4500, 'Grivița', 1), (26.1060, 44.4130, 'Tineretului', 1),
-        (26.1025, 44.4274, 'Piața Unirii', 2), (26.0866, 44.4523, 'Piața Victoriei', 2), (26.0971, 44.4467, 'Piața Romană', 2), (26.1020, 44.4351, 'Piața Universității', 2), (26.0971, 44.4391, 'Piața Revoluției', 2)]
+        (26.1560, 44.4200, 'Titan', 1), (26.0330, 44.4210, 'Drumul Taberei', 1), (26.0180, 44.4340, 'Militari', 1), (26.0430, 44.4540, 'Crângași', 1), (26.0400, 44.4640, 'Giulești', 1), (26.0700, 44.4130, 'Rahova', 1), (26.0780, 44.4030, 'Ferentari', 1),
+        (26.1210, 44.4610, 'Tei', 1), (26.1480, 44.4690, 'Colentina', 1), (26.1700, 44.4470, 'Pantelimon', 1), (26.1320, 44.4290, 'Dristor', 1), (26.0690, 44.4640, 'Domenii', 1), (26.0660, 44.4500, 'Grivița', 1), (26.1060, 44.4130, 'Tineretului', 1),
+        (26.1025, 44.4274, 'Piața Unirii', 2), (26.0866, 44.4523, 'Piața Victoriei', 2), (26.0971, 44.4467, 'Piața Romană', 2), (26.1020, 44.4351, 'Piața Universității', 2), (26.0971, 44.4391, 'Piața Revoluției', 2),
+        (26.0790, 44.4990, 'Băneasa', 1), (26.0985, 44.4815, 'Aviației', 1), (26.1160, 44.4830, 'Pipera', 1), (26.1190, 44.3890, 'Berceni', 1), (26.1310, 44.3750, 'Apărătorii Patriei', 1), (26.0940, 44.3880, 'Giurgiului', 1), (26.0350, 44.4100, 'Ghencea', 1), (26.1800, 44.4120, 'Titanul Nou', 1), (26.2050, 44.4060, 'Pallady', 1), (26.2040, 44.4290, '23 August', 1), (26.1530, 44.4600, 'Fundeni', 1), (26.1510, 44.4780, 'Andronache', 1), (26.0330, 44.4930, 'Bucureștii Noi', 1), (26.0510, 44.4800, 'Pajura', 1), (26.0490, 44.4910, 'Dămăroaia', 1), (26.0220, 44.5130, 'Străulești', 1), (26.0050, 44.4700, 'Giulești-Sârbi', 1), (26.1080, 44.4980, 'Henri Coandă', 1), (26.1420, 44.4410, 'Vatra Luminoasă', 1), (26.1240, 44.4000, 'Văcărești', 1), (26.0910, 44.4665, 'Primăverii', 1), (26.1770, 44.4270, 'Balta Albă', 1), (26.1800, 44.4900, 'Voluntari', 1), (26.1700, 44.3800, 'Popești-Leordeni', 1), (25.9900, 44.4550, 'Chiajna', 1), (25.9770, 44.3710, 'Bragadiru', 1), (26.0300, 44.3490, 'Măgurele', 1), (26.0780, 44.3340, 'Jilava', 1), (26.0010, 44.5330, 'Mogoșoaia', 1), (25.9780, 44.5060, 'Chitila', 1), (26.0720, 44.5440, 'Otopeni', 1), (26.1840, 44.4600, 'Dobroești', 1), (26.2130, 44.4500, 'Orașul Pantelimon', 1), (26.0800, 44.3720, 'Progresul', 1), (26.0310, 44.3870, 'Antiaeriană', 1), (25.9820, 44.4290, 'Militari Vest', 1)]
 
 # ------------------------------------------------------------------ miniaturi fără clădire: categoriile și parcurile. Fața e spre sud (y mic)
 def bila(m, x, y, z, r, c, n=5, turtit=1):
@@ -303,7 +331,23 @@ def p_macca(m):
 def p_bellu(m):
     m.pune(rot_(0, 0, 9, 9, .6), 0, .5, '#A5D07F'); m.pune(box(-2, -2, 2, 2), .5, 1.5, '#D9D3C6'); m.pune(box(-1.5, -1.5, 1.5, 1.5), 1.5, 3.4, '#F1EDE3'); m.pune(box(-1.8, -1.8, 1.8, 1.8), 3.4, 3.8, '#FFFFFF', 'cornisa')
     fata_(m, [(-.4, 3.8), (.4, 3.8), (.4, 6.8), (1.7, 6.8), (1.7, 7.6), (.4, 7.6), (.4, 9), (-.4, 9), (-.4, 7.6), (-1.7, 7.6), (-1.7, 6.8), (-.4, 6.8)], -.35, .35, '#F6F3EC'); copac(m, 3, 2.8, 1.3, '#4F8A45', 1.8); copac(m, -3.1, 2.4, 1.5, '#5E9A4A', 1.8); bila(m, -2.6, -3, .9, .55, '#E8452A', 3); bila(m, 2.6, -3.1, .9, .5, '#F2C230', 3)
-OBIECTE = {'c-rest': (c_rest, 200), 'c-mag': (c_mag, 203), 'c-tra': (c_tra, 182), 'c-far': (c_far, 205), 'c-ban': (c_ban, 203), 'c-ben': (c_ben, 205), 'parc': (p_parc, 200), 'parc-lac': (lambda m: p_parc(m, True), 200), 'sat': (p_sat, 203), 'macca': (p_macca, 206), 'bellu': (p_bellu, 205)}
+def p_avion(m):
+    W, A, R = '#F4F6F8', '#1E56B0', '#E8452A'; m.pune(rot_(0, 0, 17, 13, 2), 0, .4, '#B9C0C6'); m.pune(LineStringBuf([(-7, 0), (7, 0)], .16), .4, .5, '#FFFFFF', 'acoperis')
+    for x, y in ((0, -5), (-1.5, 1.2), (1.5, 1.2)): m.pune(cerc(x, y, .28, 8), .4, 2.6, '#6E7480', 'coloana')
+    n = round(6*m.fin); L = [(-6.6, .25), (-5.6, .8), (-3.5, 1.15), (2, 1.15), (5, .7), (6.8, .3)]                 # nasul spre sud
+    for i in range(n):
+        t = -1+2*(i+.5)/n; k = math.sqrt(1-t*t); m.pune(Polygon([(w*k, y) for y, w in L]+[(-w*k, y) for y, w in reversed(L)]), 3.6+1.15*(-1+2*i/n), 3.6+1.15*(-1+2*(i+1)/n), W if t > -.25 else A, 'acoperis')
+    m.pune(Polygon([(0, -2.4), (8, 1.6), (8, 2.9), (0, 1.6), (-8, 2.9), (-8, 1.6)]), 3.2, 3.55, A, 'acoperis'); m.pune(Polygon([(0, 4.6), (3, 6), (3, 6.9), (0, 6.4), (-3, 6.9), (-3, 6)]), 4, 4.3, A, 'acoperis')
+    m.p.append((Polygon([(-.14, 4.4), (.14, 4.4), (.14, 6.9), (-.14, 6.9)]), 4, 7.4, R, 'zid')); bila(m, 0, -4.2, 4.4, .75, '#223047', 5)
+def p_zoo(m):
+    G, F = '#8E99A6', '#7D8894'; p_parc(m); m.p = [x for x in m.p if x[2] < 1.2 or x[0].centroid.y > 1.5]; o = -3.2
+    for x, y in ((-1.6, o-1), (-1.6, o+1), (1.7, o-1), (1.7, o+1)): m.pune(cerc(x, y, .75, 14), .8, 3, F, 'coloana')
+    n = round(6*m.fin)
+    for i in range(n): t = -1+2*(i+.5)/n; m.pune(scale(cerc(.2, o, 1, 28), 3.1*math.sqrt(1-t*t), 2*math.sqrt(1-t*t)), 4.4+1.9*(-1+2*i/n), 4.4+1.9*(-1+2*(i+1)/n), G, 'acoperis')
+    bila(m, -3.3, o-.2, 5, 1.55, G, 6)
+    for s in (-1, 1): m.p.append((scale(cerc(-2.7, o+s*1.75, 1, 18), 1.15, .22), 4.1, 6.4, F, 'zid'))
+    for i in range(5): m.pune(cerc(-4.6-.28*i, o-.2, .5-.05*i, 12), 4.4-.72*(i+1), 4.4-.72*i, G, 'coloana')
+OBIECTE = {'avion': (p_avion, 215), 'zoo': (p_zoo, 215), 'c-rest': (c_rest, 200), 'c-mag': (c_mag, 203), 'c-tra': (c_tra, 182), 'c-far': (c_far, 205), 'c-ban': (c_ban, 203), 'c-ben': (c_ben, 205), 'parc': (p_parc, 200), 'parc-lac': (lambda m: p_parc(m, True), 200), 'sat': (p_sat, 203), 'macca': (p_macca, 206), 'bellu': (p_bellu, 205)}
 def obiecte():
     o = {}
     for k, (f, az) in OBIECTE.items(): m = Model(); m.fin = 4; f(m); o[k] = (m.p, az)

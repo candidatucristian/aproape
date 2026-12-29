@@ -14,7 +14,7 @@ export const minute = (m: number) => Math.max(1, Math.round(m / PAS));
 
 /** Un punct lipit de cea mai apropiată stradă. */
 export interface Snap { e: number; t: number; p: P; off: number }
-export interface Field { from: P; snap: Snap; d: Float32Array; via: Int32Array }
+export interface Field { from: P; snap: Snap; d: Float32Array; via: Int32Array; /** până la câți metri s-a calculat */ lim: number }
 export interface Leg { p: P; name: number; kind: number }
 /** pts[i] → pts[i+1] are numele names[i] și felul kinds[i]; cum[i] = metri de la start */
 export interface Path { pts: P[]; names: number[]; kinds: number[]; cum: number[]; len: number }
@@ -31,7 +31,7 @@ export class Graf {
 
   constructor(buf: ArrayBuffer) {
     const h = new Uint32Array(buf, 0, 4);
-    if (h[0] !== 0x41505231) throw new Error('graf necunoscut');
+    if (h[0] !== 0x41505232) throw new Error('graf necunoscut');
     const n = (this.n = h[1]), m = (this.m = h[2]), k = h[3];
     let o = 16;
     const take = (bytes: number) => { const a = o; o += bytes; return a; };
@@ -61,11 +61,11 @@ export class Graf {
     }
   }
   private key(i: number, j: number) { return (i + 4096) * 8192 + (j + 4096); }
-  node(i: number): P { return [this.xy[2 * i] / 4, this.xy[2 * i + 1] / 4]; }
+  node(i: number): P { return [this.xy[2 * i] / 2, this.xy[2 * i + 1] / 2]; }
   /** punctele unei străzi, de la u la v */
   geom(e: number): P[] {
     const g: P[] = [this.node(this.u[e])];
-    for (let i = this.go[e]; i < this.go[e + 1]; i++) g.push([this.gp[2 * i] / 4, this.gp[2 * i + 1] / 4]);
+    for (let i = this.go[e]; i < this.go[e + 1]; i++) g.push([this.gp[2 * i] / 2, this.gp[2 * i + 1] / 2]);
     g.push(this.node(this.v[e]));
     return g;
   }
@@ -112,9 +112,16 @@ export class Graf {
         const e = this.adj[i]; put(this.u[e] === x ? this.v[e] : this.u[e], w + this.L(e), e);
       }
     }
-    return { from, snap: s, d, via };
+    return { from, snap: s, d, via, lim: limit };
   }
 
+  /** metri de mers de la mai multe puncte (intrările unui loc) la toate nodurile din jur */
+  distante(din: Snap[], limit: number): Float32Array {
+    const d = new Float32Array(this.n).fill(Infinity), heap = new Heap(), put = (x: number, w: number) => { if (w < d[x] - 1e-3 && w <= limit) { d[x] = w; heap.push(w, x); } };
+    for (const s of din) { const L = this.L(s.e); put(this.u[s.e], s.off + L * s.t); put(this.v[s.e], s.off + L * (1 - s.t)); }
+    while (heap.size) { const w = heap.topKey(), x = heap.pop(); if (w > d[x] + 1e-3) continue; for (let i = this.start[x]; i < this.start[x + 1]; i++) { const e = this.adj[i]; put(this.u[e] === x ? this.v[e] : this.u[e], w + this.L(e)); } }
+    return d;
+  }
   /** metri de mers până la un punct deja lipit de stradă */
   reach(f: Field, s: Snap): number {
     const L = this.L(s.e);
@@ -174,7 +181,7 @@ export function nearest(g: P[], p: P, a = 0, b = g.length - 1) {
   }
   best.len = acc; return best;
 }
-function slice(g: P[], a: number, b: number): P[] {
+export function slice(g: P[], a: number, b: number): P[] {
   let L = 0; for (let i = 0; i + 1 < g.length; i++) L += dist(g[i], g[i + 1]);
   const A = a * L, B = b * L, r: P[] = []; let c = 0;
   for (let i = 0; i + 1 < g.length; i++) {
@@ -186,7 +193,7 @@ function slice(g: P[], a: number, b: number): P[] {
   return r.length > 1 ? r : [g[g.length - 1], g[g.length - 1]];
 }
 
-class Heap {
+export class Heap {
   private k: number[] = []; private v: number[] = [];
   get size() { return this.k.length; }
   topKey() { return this.k[0]; }

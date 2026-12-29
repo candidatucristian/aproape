@@ -2,7 +2,7 @@
 
   python tools/date.py <folder cu *.parquet> <folder de lucru>
 
-Scrie direct în public/data: graf.bin.gz, strazi.json, locuri.json, statii.json, repere.json
+Scrie direct în public/data: graf.bin.gz, strazi.json, numere.json, locuri.json, statii.json, repere.json
 și în folderul de lucru: straturile GeoJSON din care tools/placi.mjs face harta.
 """
 import sys, math, json, gzip, pickle, random, re, time, unicodedata, collections as C
@@ -17,7 +17,7 @@ SRC, TMP = sys.argv[1], sys.argv[2]
 OUT = 'public/data'
 X0, Y0 = 26.1025, 44.4353                       # Piața Universității
 KX, KY = 111320 * math.cos(math.radians(Y0)), 111132
-B = (26.0155, 44.3955, 26.1745, 44.4745)         # zona acoperită
+B = (25.955, 44.328, 26.238, 44.5475)            # zona acoperită: tot Bucureștiul, plus marginile (Popești, Chiajna, Pipera, Mogoșoaia)
 BM = ((B[0]-X0)*KX, (B[1]-Y0)*KY, (B[2]-X0)*KX, (B[3]-Y0)*KY)
 AREA = box(*BM)
 random.seed(7)
@@ -112,8 +112,8 @@ for u, v, d in W.edges(data=True):
     L = e.length; e = e.simplify(.35); p = np.asarray(e.coords)
     EU.append(node(a, p[0])); EV.append(node(b, p[-1])); EL.append(round(L*10)); EN.append(nm(n)); EK.append(k)
     PT.extend(p[1:-1].tolist()); EO.append(len(PT))
-Q = lambda a: np.round(np.asarray(a, float).reshape(-1, 2)*4).astype('<i2').tobytes()
-head = np.array([0x41505231, len(nodes), len(EU), len(PT)], '<u4').tobytes()
+Q = lambda a: np.round(np.asarray(a, float).reshape(-1, 2)*2).astype('<i2').tobytes()   # din jumătate în jumătate de metru
+head = np.array([0x41505232, len(nodes), len(EU), len(PT)], '<u4').tobytes()
 raw = head+np.array(EU, '<u4').tobytes()+np.array(EV, '<u4').tobytes()+np.array(EO, '<u4').tobytes()+Q(nodes)+Q(PT)+np.minimum(EL, 65535).astype('<u2').tobytes()+np.array(EN, '<u2').tobytes()+np.array(EK, 'u1').tobytes()
 open(f'{OUT}/graf.bin.gz', 'wb').write(gzip.compress(raw, 9, mtime=0))
 json.dump(names, open(f'{OUT}/strazi.json', 'w'), ensure_ascii=False, separators=(',', ':'))
@@ -182,13 +182,14 @@ lu_n = [(G(x['geometry']), name(x)) for x in T('land_use', ['geometry', 'names']
 umbla = [e for u, v, d in W.edges(data=True) if u in main for e in (edges[d['i']][2],)]; ut = STRtree(umbla)
 for k, lon, lat, n, c, poza, rang, text in RP.LOCURI:
     q = Point((lon-X0)*KX, (lat-Y0)*KY); z = [g for g, _ in lu_n if g.contains(q)]; intr = []
-    if c == RP.PAR or k in ('satului', 'bellu'):
+    if k not in RP.INTRARI and (c == RP.PAR or k in ('satului', 'bellu')):
         z = min(z, key=lambda g: g.area); mg = z.boundary
         for j in ut.query(mg, predicate='intersects'):
             for pt in shapely.get_parts(umbla[j].intersection(mg)):
                 pt = pt.centroid
                 if AREA.contains(pt) and all(math.dist((pt.x, pt.y), o) > 45 for o in intr): intr.append((pt.x, pt.y))
         if k == 'satului': s0 = Point((26.0755-X0)*KX, (44.4724-Y0)*KY); intr = sorted(intr, key=lambda o: s0.distance(Point(o)))[:1]
+    intr = [((a-X0)*KX, (b-Y0)*KY) for a, b in RP.INTRARI.get(k, ())] or intr
     log('loc', k, 'intrări', len(intr))
     repere.append(dict(k=k, n=n, c=c, r=rang, t=text, p=[round(q.x), round(q.y)], i=[[round(a), round(b)] for a, b in intr] or [[round(q.x), round(q.y)]], z=poza))
 json.dump(dict(locuri=repere, zone=[dict(p=[round((a-X0)*KX), round((b-Y0)*KY)], n=n, k=k) for a, b, n, k in RP.ZONE]), open(f'{OUT}/repere.json', 'w'), ensure_ascii=False, separators=(',', ':'))
@@ -303,12 +304,40 @@ cols = dict(n=[p['n'] for p in keep], c=[p['c'] for p in keep], t=[p['t'] for p 
             x=[round(p['x']) for p in keep], y=[round(p['y']) for p in keep])
 json.dump(cols, open(f'{OUT}/locuri.json', 'w'), ensure_ascii=False, separators=(',', ':'))
 
+# ------------------------------------------------------------------ numere pe străzi, aflate din adresele locurilor
+NR = C.defaultdict(lambda: C.defaultdict(list)); cuv = lambda q: [w for w in re.sub(r'[^a-z0-9 ]', ' ', plain(q)).split() if len(w) > 1 or w.isdigit()]
+TIP = {'strada', 'str', 'bulevardul', 'bd', 'soseaua', 'sos', 'calea', 'aleea', 'splaiul', 'intrarea', 'piata', 'drumul', 'prelungirea', 'general', 'dr', 'doctor', 'prof', 'sfantul', 'sf'}
+nw = [set(cuv(n))-TIP for _, n in nam]; ales = 0
+for x in raw_places:
+    q = re.match(r'^(\D*(?:\d+ (?:[A-Za-zĂÂÎȘȚăâîșț]\D+))?)[ ,]+(\d{1,3})(?:[ \-–/,]*[A-Za-z]?\b.*)?$', addr(((x['addresses'] or [{}])[0] or {}).get('freeform')))
+    if not q or x['confidence'] < .4: continue
+    w = [t for t in cuv(q[1]) if t not in TIP]; nr = int(q[2]); g = G(x['geometry']); best = None
+    if not w or not nr or not g.within(AREA): continue
+    for i in tree.query(g.buffer(110)):
+        if w[-1] in nw[i] and len(set(w)-nw[i]) <= len(w)//2:
+            d = nam[i][0].distance(g)
+            if d < 110 and (best is None or d < best[0]): best = (d, nam[i][1])
+    if best and best[1] in nid: NR[nid[best[1]]][nr].append((g.x, g.y)); ales += 1
+num = {}
+for s, v in NR.items():
+    o = []
+    for nr, pts in sorted(v.items()):
+        gr = []                                    # aceeași stradă și același număr pot fi în două localități
+        for p in pts:
+            for z in gr:
+                if math.dist(p, z[0]) < 160: z.append(p); break
+            else: gr.append([p])
+        for z in gr: m = np.median(np.array(z), axis=0); o += [nr, round(m[0]), round(m[1])]
+    num[s] = o
+json.dump(num, open(f'{OUT}/numere.json', 'w'), separators=(',', ':')); log('numere', ales, 'adrese,', sum(len(v) for v in num.values())//3, 'numere pe', len(num), 'străzi')
+
 # ------------------------------------------------------------------ stații
-M = {'M1': ['Dristor 2', 'Piața Muncii', 'Piața Iancului', 'Obor', 'Ștefan cel Mare', 'Piața Victoriei 1', 'Gara de Nord 1', 'Basarab 1', 'Crângași', 'Petrache Poenaru', 'Grozăvești', 'Eroilor', 'Izvor', 'Piața Unirii 1', 'Timpuri Noi', 'Mihai Bravu', 'Dristor 1', 'Nicolae Grigorescu 1', 'Titan', 'Costin Georgian'],
-     'M2': ['Aviatorilor', 'Piața Victoriei 2', 'Piața Romană', 'Universitate', 'Piața Unirii 2', 'Tineretului', 'Eroii Revoluției', 'Constantin Brâncoveanu'],
-     'M3': ['Gorjului', 'Lujerului', 'Politehnica', 'Eroilor', 'Izvor', 'Piața Unirii 1', 'Timpuri Noi', 'Mihai Bravu', 'Dristor 1', 'Nicolae Grigorescu 1', '1 Decembrie 1918'],
-     'M4': ['Gara de Nord 2', 'Basarab 2', 'Grivița', '1 Mai'],
-     'M5': ['Eroilor 2', 'Academia Militară', 'Orizont', 'Favorit', 'Tudor Vladimirescu', 'Parc Drumul Taberei', 'Romancierilor', 'Constantin Brâncuși', 'Râul Doamnei']}
+M = {'M1': ['Dristor 2', 'Piața Muncii', 'Piața Iancului', 'Obor', 'Ștefan cel Mare', 'Piața Victoriei 1', 'Gara de Nord 1', 'Basarab 1', 'Crângași', 'Petrache Poenaru', 'Grozăvești', 'Eroilor', 'Izvor', 'Piața Unirii 1', 'Timpuri Noi', 'Mihai Bravu', 'Dristor 1', 'Nicolae Grigorescu 1', 'Titan', 'Costin Georgian', 'Republica', 'Pantelimon'],
+     'M2': ['Pipera', 'Aurel Vlaicu', 'Aviatorilor', 'Piața Victoriei 2', 'Piața Romană', 'Universitate', 'Piața Unirii 2', 'Tineretului', 'Eroii Revoluției', 'Constantin Brâncoveanu', 'Piața Sudului', 'Apărătorii Patriei', 'Dimitrie Leonida', 'Berceni', 'Tudor Arghezi'],
+     'M3': ['Preciziei', 'Păcii', 'Gorjului', 'Lujerului', 'Politehnica', 'Eroilor', 'Izvor', 'Piața Unirii 1', 'Timpuri Noi', 'Mihai Bravu', 'Dristor 1', 'Nicolae Grigorescu 1', '1 Decembrie 1918', 'Nicolae Teclu', 'Anghel Saligny'],
+     'M4': ['Gara de Nord 2', 'Basarab 2', 'Grivița', '1 Mai', 'Jiului', 'Parc Bazilescu', 'Laminorului', 'Străulești'],
+     'M5': ['Eroilor 2', 'Academia Militară', 'Orizont', 'Favorit', 'Tudor Vladimirescu', 'Parc Drumul Taberei', 'Romancierilor', 'Constantin Brâncuși', 'Râul Doamnei'],
+     'M5.2': ['Romancierilor', 'Valea Ialomiței']}     # ramura mică
 inf = [dict(g=G(x['geometry']).centroid, c=x['class'], n=name(x), t=dict(x['source_tags'] or [])) for x in T('infrastructure', ['geometry', 'class', 'names', 'source_tags'])
        if x['class'] in ('subway_station', 'stop_position', 'bus_stop', 'platform', 'railway_station', 'railway_halt')]
 SX = {}
@@ -317,6 +346,7 @@ for x in inf:
 ST = []; inside = AREA.buffer(-30)
 seen = {}
 for l, ss in M.items():
+    l = l[:2]
     for s in ss:
         if s not in SX: log('lipsește', l, s); continue
         g = SX[s]; b = re.sub(r' [12]$', '', s) if s not in ('1 Mai',) else s
@@ -327,8 +357,8 @@ for l, ss in M.items():
         if q not in o['pts']: o['pts'].append(q)
 ST += list(seen.values())
 for x in inf:
-    if x['c'] in ('railway_station', 'railway_halt') and x['g'].within(inside):
-        n = {'București Nord': 'Gara de Nord', 'București Obor': 'Gara Obor', 'București Basarab': 'Gara Basarab', 'București Basarab Haltă': 'Halta Basarab', 'București Carpați': 'Halta Carpați'}.get(x['n'], x['n'])
+    if x['c'] in ('railway_station', 'railway_halt') and x['n'] and x['g'].within(inside) and not re.search(r'Depou|P\. Mac|PO$|Aeroport T', x['n']):
+        n = {'București Nord': 'Gara de Nord', 'București Obor': 'Gara Obor', 'București Basarab': 'Gara Basarab', 'București Basarab Haltă': 'Halta Basarab', 'București Carpați': 'Halta Carpați', 'București Sud Gr. Călători': 'Gara București Sud', 'București Titan Sud': 'Gara Titan Sud', 'București Progresu': 'Gara Progresul'}.get(x['n'], re.sub(r'^(București )?(?!Gara|Halta)', 'Gara ', x['n']) if x['c'] == 'railway_station' else 'Halta '+x['n'])
         ST.append(dict(m='g', n=n, l=[], pts=[[round(x['g'].x), round(x['g'].y)]]))
 def refs(t):
     out = []

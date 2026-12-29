@@ -1,0 +1,41 @@
+// Cu ce mergi: pe jos, cu mașina sau cu transportul în comun.
+import { DEMO } from './date';
+import { durata, metri, type Pas } from './ghid';
+import type { Path } from './graf';
+import { LINII, type Bucata } from './harta';
+import { Ico, Sageata } from './icoane';
+import type { DrumAuto } from './masina';
+import type { Ales, Calatorie, EtLinie, Linie } from './transport';
+
+export type Fel = 'jos' | 'tr' | 'auto';
+export interface Plan { jos: Path | null; auto: DrumAuto | null; tr: Calatorie[] }
+export const ICO: Record<Fel, string> = { jos: 'person-simple-walk', tr: 'tram', auto: 'car' };
+const NUME: Record<Fel, string> = { jos: 'Pe jos', tr: 'Transport', auto: 'Mașină' };
+export const VEH: Record<Linie['f'], string> = { m: 'metroul', t: 'tramvaiul', o: 'troleibuzul', b: 'autobuzul' };
+export const ICOV: Record<Linie['f'], string> = { m: 'train-simple', t: 'tram', o: 'bus', b: 'bus' };
+export const minAuto = (d: DrumAuto) => d.sec[d.sec.length - 1] / 60;
+export const minPlan = (p: Plan, f: Fel, i = 0): number | null => (f === 'jos' ? (p.jos ? p.jos.len / 80 : null) : f === 'auto' ? (p.auto ? minAuto(p.auto) : null) : p.tr[i]?.min ?? null);
+export const culLinie = (l: Linie) => LINII[l.n] ?? l.c;
+export const Nr = ({ l, mare }: { l: Linie; mare?: boolean }) => <i class={'ln' + (mare ? ' mr' : '')} style={{ background: culLinie(l), color: l.n === 'M1' ? '#12141C' : '#fff' }}>{l.n}</i>;
+export const statii = (n: number) => (n === 1 ? 'o stație' : `${n} ${n % 100 >= 20 || (n % 100 === 0 && n) ? 'de ' : ''}stații`);
+
+export function Feluri({ plan, fel, alege, gata }: { plan: Plan; fel: Fel; alege: (f: Fel) => void; gata: string }) {
+  return <div class="fel" role="group" aria-label="Cum mergi">{(['jos', 'tr', 'auto'] as Fel[]).map(f => { const m = minPlan(plan, f), lipsa = m === null && (f === 'jos' || gata !== ''); return <button aria-pressed={fel === f} class={fel === f ? 'on' : ''} disabled={lipsa && f !== 'tr'} onClick={() => alege(f)}><Ico n={ICO[f]} s={23} /><span><b>{m === null ? (lipsa ? '–' : '…') : durata(m).replace(/(h \d+) min$/, '$1')}</b><small>{NUME[f]}</small></span></button>; })}</div>;
+}
+export const bucatiDin = (c: Calatorie, de = 0): Bucata[] => c.et.slice(de).map(e => (e.fel === 'mers' ? { pts: e.path.pts, k: 'pas' as const } : { pts: e.path.pts, k: 'drum' as const, c: culLinie(e.l) }));
+
+const ALES: [Ales, string][] = [['', 'Orice'], ['m', 'Metrou'], ['t', 'Tramvai'], ['b', 'Autobuz']];
+const schimbari = (n: number) => (n <= 1 ? 'fără schimbare' : n === 2 ? 'o schimbare' : `${n - 1} schimbări`);
+const interval = (e: EtLinie) => (e.interval < 2 ? 'trece foarte des' : e.interval > 45 ? 'trece rar, cam o dată pe oră' : `trece cam la ${Math.round(e.interval)} min`);
+export function Variante({ tr, i, setI, ales, setAles, gata }: { tr: Calatorie[]; i: number; setI: (i: number) => void; ales: Ales; setAles: (a: Ales) => void; gata: string }) {
+  const c = tr[i], ora = new Date().getHours();
+  return <><div class="fil" role="group" aria-label="Cu ce vrei să mergi">{ALES.map(([a, n]) => <button aria-pressed={ales === a} class={ales === a ? 'on' : ''} onClick={() => setAles(a)}>{n}</button>)}</div>
+    {!tr.length && <p class="gol">{gata !== 'da' ? (gata === 'nu' ? 'Nu am putut încărca liniile. Verifică internetul și deschide din nou locul.' : 'Încarc liniile…') : ora < 5 || ora >= 23 ? 'La ora asta nu găsesc nimic potrivit. Dimineața primele curse pleacă pe la 5.' : ales ? 'Nu găsesc un drum bun doar așa. Încearcă „Orice”.' : 'Nu găsesc o linie care să te ajute până acolo.'}</p>}
+    {tr.length > 1 && <div class="vas">{tr.map((v, k) => <button class={'va' + (k === i ? ' on' : '')} aria-pressed={k === i} onClick={() => setI(k)}><b>{durata(v.min)}</b><span class="lns">{v.linii.map((e, q) => <>{q > 0 && <em>›</em>}<Nr l={e.l} /></>)}</span><small>{schimbari(v.linii.length)}, {metri(v.mers)} pe jos</small></button>)}</div>}
+    {c && <ol class="ets">{c.et.map((e, k) => e.fel === 'mers'
+      ? <li class="m"><i class="bl"><Ico n="person-simple-walk" s={19} /></i><div><b>{k === c.et.length - 1 ? 'Mergi până la destinație' : `Mergi până la ${e.spre}`}</b><small>{metri(e.path.len)}, {durata(e.min)}</small></div></li>
+      : <li><i class="bl" style={{ background: culLinie(e.l), color: e.l.n === 'M1' ? '#12141C' : '#fff' }}><Ico n={ICOV[e.l.f]} s={19} /></i><div><b><Nr l={e.l} mare /> spre {e.spre}</b><span>De la {e.de} până la <u>{e.la}</u></span><small>{statii(e.st.length - 1)}, {durata(e.min)}, {interval(e)}</small>{e.alte.length > 0 && <small class="al">Merge și {e.alte.map((l, q) => <>{q > 0 && ' '}<Nr l={l} /></>)}</small>}</div></li>)}</ol>}
+    {c && <p class="mic">După orarul oficial. Nu știu unde e vehiculul chiar acum, așa că minutele sunt o medie.</p>}</>;
+}
+export const Pasi = ({ pasi }: { pasi: Pas[] }) => <ol class="sts">{pasi.slice(0, -1).map(p => <li><Sageata dir={p.dir} s={20} /><span>{p.text}</span><b>{metri(Math.max(5, p.len))}</b></li>)}</ol>;
+export const cuModuri = !DEMO;

@@ -7,8 +7,8 @@ const read = n => fs.readFileSync(`${src}/${n}.ndjson`, 'utf8').trim().split('\n
 const EXT = 8192;
 // strat: [fișier, zoom minim, filtru pe zoom]
 const L = [
-  ['verde', 11], ['apa', 11], ['piete', 13],
-  ['strazi', 11, (p, z) => p.k <= (z < 12 ? 2 : z < 13 ? 3 : z < 14 ? 4 : 6)],
+  ['verde', 10], ['apa', 10], ['piete', 13],
+  ['strazi', 10, (p, z) => p.k <= (z < 11 ? 1 : z < 12 ? 2 : z < 13 ? 3 : z < 14 ? 4 : 6)],
   ['sine', 12], ['umbre', 13], ['copaci', 14], ['cladiri', 13, (p, z) => z > 13 || p.a], ['repere', 14],
 ];
 fs.rmSync(out, { recursive: true, force: true });
@@ -33,5 +33,7 @@ for (const [k, l] of tiles) {
   fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, b); tot += b.length; max = Math.max(max, b.length);
   const z = k.split('/')[0]; st[z] = (st[z] || 0) + b.length;
 }
-fs.writeFileSync('public/data/placi.json', JSON.stringify([...tiles.keys()]));
+// ce se descarcă când salvezi tot orașul în telefon: plăcile hărții și fundalurile (tools/fundal.py)
+const F = 'public/fundal', fundal = fs.existsSync(F) ? fs.readdirSync(F, { recursive: true }).map(f => f.replaceAll('\\', '/')).filter(f => fs.statSync(`${F}/${f}`).isFile()).sort() : [];
+fs.writeFileSync('public/data/placi.json', JSON.stringify({ mb: Math.round((tot + fundal.reduce((s, f) => s + fs.statSync(`${F}/${f}`).size, 0)) / 1e6), k: [...tiles.keys()], f: fundal }));
 console.log(tiles.size, 'plăci', (tot / 1e6).toFixed(1), 'MB, cea mai mare', (max / 1e3).toFixed(0), 'KB', st);
