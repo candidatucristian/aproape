@@ -9,7 +9,8 @@ const offline = (): Plugin => ({
   closeBundle() {
     if (this.meta.watchMode) return;
     const all = (d: string): string[] => readdirSync(d).flatMap(f => (statSync(join(d, f)).isDirectory() ? all(join(d, f)) : [join(d, f)]));
-    const files = all('dist').map(f => relative('dist', f).replaceAll('\\', '/')).filter(f => f !== 'sw.js' && !f.endsWith('.map'));
+    // fișierele ascunse nu ajung pe GitHub Pages; unul singur lipsă ar anula toată salvarea
+    const files = all('dist').map(f => relative('dist', f).replaceAll('\\', '/')).filter(f => f !== 'sw.js' && !f.endsWith('.map') && !/(^|\/)\./.test(f));
     const h = createHash('sha1'); for (const f of files) h.update(f).update(readFileSync(join('dist', f)));
     writeFileSync('dist/sw.js', readFileSync('src/sw.js', 'utf8').replace('__VERSIUNE__', h.digest('hex').slice(0, 10)).replace('__FISIERE__', JSON.stringify(files)));
   },
