@@ -43,7 +43,7 @@ export class Harta {
     });
     this.map.touchZoomRotate.enable(); this.map.keyboard.disable();
     this.gata = new Promise(ok => this.map.once('load', () => ok()));
-    this.map.on('style.load', () => this.pune());
+    this.map.on('style.load', () => this.pune()); this.map.setMissingStyleImageResolver(n => this.imagine(n));
     this.map.on('error', e => console.warn('harta:', e.error?.message));
     this.tuEl = document.createElement('div'); this.tuEl.className = 'tu'; this.tuEl.innerHTML = `<i></i><img src="${url('sprite/pion.png')}" alt="Tu"><b></b>`;
     this.eticheta = this.tuEl.querySelector('b')!;
@@ -65,7 +65,7 @@ export class Harta {
   private inc(p: number) { return this.plat ? 0 : p; }
   tema(noapte: boolean, stilNou = this.stil) {
     const T = this.T; this.noapte = noapte; this.stil = stilNou; if (this.T === T) return;
-    this.el.style.background = this.T.fond; this.map.setStyle(deseneaza(this.T, this.baza.meta.zona), { diff: false });
+    this.el.style.background = this.T.fond; this.rand++; this.poze = false; this.map.setStyle(deseneaza(this.T, this.baza.meta.zona), { diff: false });
   }
   /** de sus sau în perspectivă */
   vedere(plat: boolean) {
@@ -73,12 +73,21 @@ export class Harta {
     this.map.easeTo({ pitch: this.inc(50), duration: 600 });
   }
 
+  private imagini = new Map<string, ImageBitmap | HTMLImageElement>(); private rand = 0;
+  private imagine(n: string) {
+    const m = this.map; if (m.hasImage(n)) return;
+    if (n === 'gol') m.addImage(n, { width: 34, height: 58, data: new Uint8Array(34 * 58 * 4) });
+    else if (n === 'cutie') { const c = cutie(); m.addImage(n, c.data, c.opt); }
+    else { const i = this.imagini.get(n); if (i) m.addImage(n, i, { pixelRatio: 3 }); }
+  }
+  /** pune la loc tot ce ține de aplicație, după fiecare schimbare de hartă */
   private async pune() {
-    const m = this.map; this.poze = false; if (!m.hasImage('gol')) m.addImage('gol', { width: 34, height: 58, data: new Uint8Array(34 * 58 * 4) });
-    for (const n of ['ac-re', 'ac-ma', 'ac-tr', 'ac-fa', 'ac-al', 'metrou']) if (!m.hasImage(n)) { const i = await m.loadImage(url(`sprite/${n}.png`)); if (!m.hasImage(n)) m.addImage(n, i.data, { pixelRatio: 3 }); }
-    if (!m.hasImage('cutie')) { const c = cutie(); m.addImage('cutie', c.data, c.opt); }
-    this.poze = true;
-    this.src('izo', this.izo); this.arataRaza(this.raza, this.izoOn); this.deseneazaAce(); this.deseneazaRuta(); this.src('linii', FC(this.lin)); this.inaltimi(); this.obstacol();
+    const m = this.map, rand = ++this.rand; this.poze = false;
+    this.src('izo', this.izo); this.arataRaza(this.raza, this.izoOn); this.deseneazaRuta(); this.src('linii', FC(this.lin)); this.inaltimi();
+    await Promise.all(['ac-re', 'ac-ma', 'ac-tr', 'ac-fa', 'ac-al', 'metrou'].filter(n => !this.imagini.has(n)).map(async n => { this.imagini.set(n, (await m.loadImage(url(`sprite/${n}.png`))).data); }));
+    if (rand !== this.rand) return; // între timp a fost aleasă altă hartă
+    for (const n of ['gol', 'cutie', ...this.imagini.keys()]) this.imagine(n);
+    this.poze = true; this.deseneazaAce(); this.obstacol();
   }
   private src(id: string, d: GeoJSON.FeatureCollection) { if (!this.poze && (id === 'ace' || id === 'eu')) return; (this.map.getSource(id) as ml.GeoJSONSource | undefined)?.setData(d); }
 
