@@ -1,5 +1,6 @@
 // Drumul cu mașina: respectă sensurile unice și virajele interzise. Se calculează tot pe telefon.
-import { Heap, dist, nearest, slice, type P, type Path } from './graf';
+import { Grila, Heap, dist, langa, nearest, slice, type P, type Path } from './graf';
+import { desfa } from './strans';
 import { cheie, scurt, type Dir, type Pas } from './ghid';
 
 const CELL = 160, GIR = 8, PRIVAT = 4;
@@ -15,42 +16,32 @@ const dif = (a: number, b: number) => { let d = b - a; while (d > Math.PI) d -= 
 
 export class Auto {
   n: number; m: number; u: Uint32Array; v: Uint32Array; len: Uint16Array; name: Uint16Array; vit: Uint8Array; fl: Uint8Array;
-  private go: Uint32Array; private xy: Int16Array; private gp: Int16Array; private start: Uint32Array; private adj: Uint32Array; private cells = new Map<number, number[]>();
+  go: Uint32Array; xy: Int16Array; gp: Int16Array; private start: Uint32Array; private adj: Uint32Array; private grila: Grila;
   private oprit = new Map<number, number[]>(); /** direcția în care pornești și ajungi pe fiecare stradă, pentru ambele sensuri */ private b0: Float32Array; private b1: Float32Array;
 
   constructor(buf: ArrayBuffer) {
-    const h = new Uint32Array(buf, 0, 5); if (h[0] !== 0x41505233) throw new Error('graf auto necunoscut');
-    const n = (this.n = h[1]), m = (this.m = h[2]), k = h[3], r = h[4]; let o = 20; const take = (b: number) => { const a = o; o += b; return a; };
-    this.u = new Uint32Array(buf, take(m * 4), m); this.v = new Uint32Array(buf, take(m * 4), m); this.go = new Uint32Array(buf, take((m + 1) * 4), m + 1);
-    const R = new Uint32Array(buf, take(r * 8), r * 2); this.xy = new Int16Array(buf, take(n * 4), n * 2); this.gp = new Int16Array(buf, take(k * 4), k * 2);
-    this.len = new Uint16Array(buf, take(m * 2), m); this.name = new Uint16Array(buf, take(m * 2), m); this.vit = new Uint8Array(buf, take(m), m); this.fl = new Uint8Array(buf, take(m), m);
+    const g = desfa(buf, 2, 2), { n, m, R } = g, r = R.length / 2; this.n = n; this.m = m; this.u = g.u; this.v = g.v; this.go = g.go; this.xy = g.xy; this.gp = g.gp; this.len = g.len; this.name = g.name; this.vit = g.oct[0]; this.fl = g.oct[1];
     for (let i = 0; i < r; i++) { const a = this.oprit.get(R[2 * i]); if (a) a.push(R[2 * i + 1]); else this.oprit.set(R[2 * i], [R[2 * i + 1]]); }
     // străzile pe care poți pleca din fiecare nod, cu sensul lor: 2·stradă + (0 = de la u la v, 1 = invers)
     const c = new Uint32Array(n + 1); for (let e = 0; e < m; e++) { if (this.fl[e] & 1) c[this.u[e] + 1]++; if (this.fl[e] & 2) c[this.v[e] + 1]++; }
     for (let i = 0; i < n; i++) c[i + 1] += c[i]; this.start = c.slice(); this.adj = new Uint32Array(c[n]); const at = c.slice();
     for (let e = 0; e < m; e++) { if (this.fl[e] & 1) this.adj[at[this.u[e]]++] = 2 * e; if (this.fl[e] & 2) this.adj[at[this.v[e]]++] = 2 * e + 1; }
     this.b0 = new Float32Array(2 * m); this.b1 = new Float32Array(2 * m);
+    const { u, v, go, xy, gp, b0, b1 } = this;
     for (let e = 0; e < m; e++) {
-      const g = this.geom(e), l = g.length, a = grade(g[0], g[1]), b = grade(g[l - 2], g[l - 1]); this.b0[2 * e] = a; this.b1[2 * e] = b; this.b0[2 * e + 1] = b + Math.PI; this.b1[2 * e + 1] = a + Math.PI;
-      const seen = new Set<number>();
-      for (let i = 0; i + 1 < l; i++) { const s = Math.max(1, Math.ceil(dist(g[i], g[i + 1]) / (CELL / 2))); for (let j = 0; j <= s; j++) seen.add(this.key(Math.floor((g[i][0] + (g[i + 1][0] - g[i][0]) * j / s) / CELL), Math.floor((g[i][1] + (g[i + 1][1] - g[i][1]) * j / s) / CELL))); }
-      for (const q of seen) { const a = this.cells.get(q); if (a) a.push(e); else this.cells.set(q, [e]); }
+      const i = go[e], j = go[e + 1], ux = xy[2 * u[e]], uy = xy[2 * u[e] + 1], vx = xy[2 * v[e]], vy = xy[2 * v[e] + 1], drept = i === j;
+      const a = Math.atan2((drept ? vy : gp[2 * i + 1]) - uy, (drept ? vx : gp[2 * i]) - ux), b = drept ? a : Math.atan2(vy - gp[2 * j - 1], vx - gp[2 * j - 2]);
+      b0[2 * e] = a; b1[2 * e] = b; b0[2 * e + 1] = b + Math.PI; b1[2 * e + 1] = a + Math.PI;
     }
+    this.grila = new Grila(this, CELL);
   }
-  private key(i: number, j: number) { return (i + 4096) * 8192 + (j + 4096); }
   private node(i: number): P { return [this.xy[2 * i] / 2, this.xy[2 * i + 1] / 2]; }
   geom(e: number): P[] { const g: P[] = [this.node(this.u[e])]; for (let i = this.go[e]; i < this.go[e + 1]; i++) g.push([this.gp[2 * i] / 2, this.gp[2 * i + 1] / 2]); g.push(this.node(this.v[e])); return g; }
   L(e: number) { return this.len[e] / 2; }
   private sec(e: number) { return (this.L(e) * 3.6) / this.vit[e] * (this.fl[e] & PRIVAT ? 4 : 1); }
 
   /** străzile de lângă un punct, de la cea mai apropiată */
-  lipeste(p: P, max: number): Lipit[] {
-    const out: Lipit[] = [], seen = new Set<number>(), k = Math.ceil(max / CELL), ci = Math.floor(p[0] / CELL), cj = Math.floor(p[1] / CELL);
-    for (let i = ci - k; i <= ci + k; i++) for (let j = cj - k; j <= cj + k; j++) for (const e of this.cells.get(this.key(i, j)) ?? []) {
-      if (seen.has(e)) continue; seen.add(e); const q = nearest(this.geom(e), p); if (q.off <= max) out.push({ e, t: Math.min(1, q.at / Math.max(.01, q.len)), p: q.p, off: q.off });
-    }
-    return out.sort((a, b) => a.off - b.off);
-  }
+  lipeste(p: P, max: number): Lipit[] { return langa(this, this.grila, p, max).sort((a, b) => a.off - b.off); }
 
   /** Cel mai rapid drum de la un punct la oricare dintre intrările unui loc. curs = încotro mergi deja (grade, 0 = nord). */
   traseu(from: P, spre: P[], curs?: number): DrumAuto | null {

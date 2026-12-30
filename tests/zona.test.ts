@@ -11,12 +11,12 @@ const inauntru = (p: P, r: P[]) => { let c = false; for (let i = 0, j = r.length
 
 describe('zona de mers', () => {
   for (const [n, o] of [['Batiștei', [-46.9, 255.1]], ['Obor', [2000, 1450]], ['la marginea zonei', [-6400, -1900]]] as [string, P][]) it(`conturul de 10 minute cuprinde străzile la care ajungi (${n})`, () => {
-    const f = g.field(o)!, c = contururi(g, f), r = c[9]; expect(c).toHaveLength(20); expect(r.length).toBeGreaterThan(0);
+    const f = g.field(o)!, c = contururi(g, f), r = c.la(10); expect(c.max).toBe(20); expect(r.length).toBeGreaterThan(0);
     let in_ = 0, ok = 0, out = 0, bine = 0;
     for (let i = 0; i < g.n; i += 3) { const p = g.node(i), d = f.d[i], y = r.some(x => inauntru(p, x)); if (d < 760) { in_++; ok += +y; } else if (d > 1000 && d < 2000) { out++; bine += +!y; } }
     expect(ok / in_).toBeGreaterThan(.985); expect(bine / out).toBeGreaterThan(.97); expect(r.some(x => inauntru(o, x))).toBe(true);
   });
-  it('conturul mai mare îl cuprinde pe cel mic', () => { const c = contururi(g, g.field([-46.9, 255.1])!); for (const p of c[4][0]) expect(c[9].some(x => inauntru(p, x))).toBe(true); });
+  it('conturul mai mare îl cuprinde pe cel mic', () => { const c = contururi(g, g.field([-46.9, 255.1])!); for (const p of c.la(5)[0]) expect(c.la(10).some(x => inauntru(p, x))).toBe(true); });
   it('desenează umbra din jur, marginea și treptele', () => { const c = contururi(g, g.field([-46.9, 255.1])!), k = zonaDeMers(c, 12, zona).map(x => x.properties!.k); expect(k[0]).toBe('afara'); expect(k).toContain('margine'); expect(k.filter(x => x === 'treapta').length).toBeGreaterThanOrEqual(2); });
 });
 

@@ -1,8 +1,9 @@
 // Indicațiile („la stânga pe…”) și urmărirea poziției pe traseu.
 import { dist, nearest, type P, type Path } from './graf';
+import type { Semn } from './semne';
 
 export type Dir = 'inainte' | 'stanga' | 'dreapta' | 'usor-stanga' | 'usor-dreapta' | 'intoarce' | 'giratoriu' | 'sosire';
-export interface Pas { at: number; len: number; dir: Dir; street: string; text: string }
+export interface Pas { at: number; len: number; dir: Dir; street: string; text: string; /** ce vezi la cotitură */ semn?: Semn; /** pe lângă ce treci până la pasul următor */ treci?: { at: number; n: string } }
 
 export const scurt = (s: string) => s.replace(/^Bulevardul /, 'Bd. ').replace(/^Strada /, 'Str. ').replace(/^Șoseaua /, 'Șos. ').replace(/^Intrarea /, 'Intr. ');
 /** „Bd. Ion C. Brătianu” și „Bd. Ion Constantin Brătianu” sunt aceeași stradă */
@@ -61,7 +62,9 @@ export function indicatii(path: Path, strazi: string[], dest: string): Pas[] {
       // strada doar se curbează
       if (m < 58 && own && cheie(own) === cheie(prev.street) && !trav) { prev.len = to - prev.at; continue; }
       const dir: Dir = m > 155 ? 'intoarce' : m < 58 ? (l ? 'usor-stanga' : 'usor-dreapta') : l ? 'stanga' : 'dreapta';
-      out.push({ at: from, len: to - from, dir, street: own, text: trav ? 'Traversează strada' : (dir === 'intoarce' ? 'Întoarce-te' : m < 58 ? (l ? 'Ușor la stânga' : 'Ușor la dreapta') : l ? 'La stânga' : 'La dreapta') + pe });
+      // destinația e peste drum: mergi până la trecere și te întorci pe partea cealaltă
+      const peste = dir === 'intoarce' && kinds.some((k, j) => k === 3 && cum[j + 1] > from - 6 && cum[j] < from + 14);
+      if (peste) { out.push({ at: from, len: to - from, dir, street: own, text: `Traversează și mergi înapoi${pe}` }); } else out.push({ at: from, len: to - from, dir, street: own, text: trav ? 'Traversează strada' : (dir === 'intoarce' ? 'Întoarce-te' : m < 58 ? (l ? 'Ușor la stânga' : 'Ușor la dreapta') : l ? 'La stânga' : 'La dreapta') + pe });
     }
     for (const x of r.slice(own ? 1 : 0)) if (x.l > 70 && x.at - from > 30 && to - x.at > 40) {
       const last = out[out.length - 1]; if (cheie(strazi[x.n]) === cheie(last.street)) continue;

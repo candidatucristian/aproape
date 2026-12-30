@@ -5,6 +5,8 @@
 Scrie direct în public/data: graf.bin.gz, strazi.json, numere.json, locuri.json, statii.json, repere.json
 și în folderul de lucru: straturile GeoJSON din care tools/placi.mjs face harta.
 """
+from adrese import curata
+from strange import strange
 import sys, math, json, gzip, pickle, random, re, time, unicodedata, collections as C
 import numpy as np, pyarrow.parquet as pq, shapely, networkx as nx
 from shapely import STRtree
@@ -115,7 +117,7 @@ for u, v, d in W.edges(data=True):
 Q = lambda a: np.round(np.asarray(a, float).reshape(-1, 2)*2).astype('<i2').tobytes()   # din jumătate în jumătate de metru
 head = np.array([0x41505232, len(nodes), len(EU), len(PT)], '<u4').tobytes()
 raw = head+np.array(EU, '<u4').tobytes()+np.array(EV, '<u4').tobytes()+np.array(EO, '<u4').tobytes()+Q(nodes)+Q(PT)+np.minimum(EL, 65535).astype('<u2').tobytes()+np.array(EN, '<u2').tobytes()+np.array(EK, 'u1').tobytes()
-open(f'{OUT}/graf.bin.gz', 'wb').write(gzip.compress(raw, 9, mtime=0))
+open(f'{OUT}/graf.bin.gz', 'wb').write(gzip.compress(strange(raw, 10, 1), 9, mtime=0))
 json.dump(names, open(f'{OUT}/strazi.json', 'w'), ensure_ascii=False, separators=(',', ':'))
 log('graf scris', len(raw)//1024, 'KB brut, străzi cu nume', len(names)-1)
 
@@ -300,9 +302,9 @@ for p in keep:
     out.append(p)
 log('aceeași adresă, scoase', len(keep) - len(out)); keep = out
 log('locuri', len(P), 'fără dubluri', len(keep), C.Counter(p['c'] for p in keep))
-cols = dict(n=[p['n'] for p in keep], c=[p['c'] for p in keep], t=[p['t'] for p in keep], a=[p['a'] for p in keep], p=[p['p'] for p in keep], w=[p['w'] for p in keep],
+cols = dict(n=[p['n'] for p in keep], c=[p['c'] for p in keep], t=[p['t'] for p in keep], a=[curata(p['a']) for p in keep], p=[p['p'] for p in keep], w=[p['w'] for p in keep],
             x=[round(p['x']) for p in keep], y=[round(p['y']) for p in keep])
-json.dump(cols, open(f'{OUT}/locuri.json', 'w'), ensure_ascii=False, separators=(',', ':'))
+json.dump({k: v for k, v in cols.items() if k not in 'pw'}, open(f'{OUT}/locuri.json', 'w'), ensure_ascii=False, separators=(',', ':')); json.dump({k: cols[k] for k in 'pw'}, open(f'{OUT}/detalii.json', 'w'), ensure_ascii=False, separators=(',', ':'))
 
 # ------------------------------------------------------------------ numere pe străzi, aflate din adresele locurilor
 NR = C.defaultdict(lambda: C.defaultdict(list)); cuv = lambda q: [w for w in re.sub(r'[^a-z0-9 ]', ' ', plain(q)).split() if len(w) > 1 or w.isdigit()]

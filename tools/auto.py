@@ -4,6 +4,7 @@
 
 Scrie public/data/auto.bin.gz și adaugă la sfârșitul lui strazi.json numele care lipsesc.
 """
+from strange import strange
 import sys, math, json, gzip, time, collections as C
 import numpy as np, pyarrow.parquet as pq, shapely, networkx as nx
 from shapely.geometry import box
@@ -99,5 +100,5 @@ R = sorted(R); log('viraje interzise', len(R), 'în mai mulți pași (lăsate)',
 Q = lambda a: np.round(np.asarray(a, float).reshape(-1, 2)*2).astype('<i2').tobytes()
 assert np.abs(np.asarray(nodes)).max() < 16380 and max(EL) < 65536
 raw = np.array([0x41505233, len(nodes), len(EU), len(PT), len(R)], '<u4').tobytes()+b''.join(np.array(x, '<u4').tobytes() for x in (EU, EV, EO))+np.array(R, '<u4').tobytes()+Q(nodes)+Q(PT)+np.array(EL, '<u2').tobytes()+np.array(EN, '<u2').tobytes()+np.array(ES, 'u1').tobytes()+np.array(EF, 'u1').tobytes()
-z = gzip.compress(raw, 9, mtime=0); open(f'{OUT}/auto.bin.gz', 'wb').write(z); json.dump(names, open(f'{OUT}/strazi.json', 'w'), ensure_ascii=False, separators=(',', ':'))
+z = gzip.compress(strange(raw, 2, 2), 9, mtime=0); open(f'{OUT}/auto.bin.gz', 'wb').write(z); json.dump(names, open(f'{OUT}/strazi.json', 'w'), ensure_ascii=False, separators=(',', ':'))
 log('scris', len(nodes), 'noduri', len(EU), 'străzi', len(raw)//1024, 'KB →', len(z)//1024, 'KB')

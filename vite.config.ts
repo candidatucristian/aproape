@@ -22,7 +22,12 @@ const offline = (D: Record<string, string>): Plugin => ({
     writeFileSync('dist/sw.js', readFileSync('src/sw.js', 'utf8').replace('__VERSIUNE__', h.digest('hex').slice(0, 10)).replace('__FISIERE__', JSON.stringify(files)));
   },
 });
+/** Datele hărții încep să se descarce odată cu pagina, nu abia după ce pornește programul. */
+const dinainte = (D: Record<string, string>): Plugin => ({
+  name: 'dinainte', apply: 'build',
+  transformIndexHtml: () => (D.data ? ['graf.bin.gz', 'strazi.json', 'meta.json', 'locuri.json', 'statii.json', 'repere.json', 'numere.json', 'placi.json'].map(f => ({ tag: 'link', attrs: { rel: 'preload', as: 'fetch', crossorigin: 'anonymous', href: `./${D.data}/${f}` }, injectTo: 'head' as const })) : []),
+});
 export default defineConfig(({ command }) => {
   const D = command === 'build' && !proba ? dosare() : {};
-  return { base: './', define: { __DOSARE__: JSON.stringify(D) }, oxc: { jsx: { runtime: 'automatic', importSource: 'preact' } }, plugins: [offline(D)], build: { target: 'es2022', chunkSizeWarningLimit: 1600, rollupOptions: { output: { assetFileNames: (a: any) => (a.names?.[0]?.endsWith('.mjs') ? 'assets/[name]-[hash].js' : 'assets/[name]-[hash][extname]') } } }, server: { host: true }, test: { include: ['tests/*.test.ts'] } } as any;
+  return { base: './', define: { __DOSARE__: JSON.stringify(D) }, oxc: { jsx: { runtime: 'automatic', importSource: 'preact' } }, plugins: [offline(D), dinainte(D)], build: { target: 'es2022', chunkSizeWarningLimit: 1600, rollupOptions: { output: { assetFileNames: (a: any) => (a.names?.[0]?.endsWith('.mjs') ? 'assets/[name]-[hash].js' : 'assets/[name]-[hash][extname]') } } }, server: { host: true }, test: { include: ['tests/*.test.ts'] } } as any;
 });

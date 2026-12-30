@@ -18,7 +18,7 @@ for (const f of all(D)) if (f.endsWith('.mjs')) { // unele gazde nu știu ce e u
   const v = f.split('/').pop(), n = v.replace('.mjs', '.js'); renameSync(f, f.replace(v, n));
   for (const g of all(join(D, 'assets'))) if (g.endsWith('.js')) { const s = readFileSync(g, 'utf8'); if (s.includes(v)) writeFileSync(g, s.replaceAll(v, n)); }
 }
-{ const f = join(D, 'data/locuri.json'), d = JSON.parse(readFileSync(f, 'utf8')); d.p = d.p.map(() => ''); writeFileSync(f, JSON.stringify(d)); } // telefoanele nu se folosesc aici
+rmSync(join(D, 'data/detalii.json'), { force: true }); // telefoanele nu se folosesc aici
 for (const f of ['icon-192.png', 'icon-512.png']) rmSync(join(D, f));
 const h = readFileSync(join(D, 'index.html'), 'utf8').replace('<title>Aproape</title>', `<title>Aproape</title>
 <meta name="claude:search" content="Aplicație de hartă pentru telefon, în română: o hartă 3D a centrului Bucureștiului, cu restaurante, magazine, stații de transport, farmacii, bănci și benzinării ordonate după minutele de mers. Alegi un loc și vezi traseul pe jos, apoi navigarea simulată, cu distanța care scade. Alte nume: hartă, navigație pietonală, maps.">`).replace(/<link rel="manifest"[^>]*>/, '');

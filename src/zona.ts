@@ -2,29 +2,32 @@
 import { PAS, toLL, type Field, type Graf, type P } from './graf';
 
 const C = 34, R = 104; // pasul grilei și cât de departe de stradă mai e „acolo”, în metri
-/** contururile (inele exterioare) pentru minutele 1..max */
-export function contururi(g: Graf, f: Field, max = 20): P[][][] {
-  const lim = max * PAS, o = f.from, N = Math.ceil((lim + 260) / C), W = 2 * N + 1, T = new Float32Array(W * W).fill(lim * 2), k = Math.ceil(R / C);
+/** contururile (inele exterioare) pentru minutele 1..max; fiecare minut se desenează abia când e cerut */
+export interface Contururi { max: number; la(m: number): P[][] }
+export function contururi(g: Graf, f: Field, max = 20): Contururi {
+  const lim = max * PAS, o = f.from, N = Math.ceil((lim + 260) / C), W = 2 * N + 1, T = new Float32Array(W * W).fill(lim * 2), k = Math.ceil(R / C), R2 = R * R, { u, v, go, xy, gp, m } = g;
   const pune = (x: number, y: number, d: number) => {
-    const ci = Math.round((x - o[0]) / C) + N, cj = Math.round((y - o[1]) / C) + N;
-    for (let j = Math.max(0, cj - k); j <= Math.min(W - 1, cj + k); j++) for (let i = Math.max(0, ci - k); i <= Math.min(W - 1, ci + k); i++) {
-      const q = Math.hypot((i - N) * C + o[0] - x, (j - N) * C + o[1] - y); if (q <= R && d + q < T[j * W + i]) T[j * W + i] = d + q;
+    const a = x - o[0], b = y - o[1], ci = Math.round(a / C) + N, cj = Math.round(b / C) + N, i1 = Math.max(0, ci - k), i2 = Math.min(W - 1, ci + k), j2 = Math.min(W - 1, cj + k);
+    for (let j = Math.max(0, cj - k); j <= j2; j++) {
+      const dy = (j - N) * C - b, y2 = dy * dy; if (y2 > R2) continue;
+      for (let i = i1, r = j * W; i <= i2; i++) { const t = T[r + i] - d; if (t <= 0) continue; const dx = (i - N) * C - a, q = dx * dx + y2; if (q <= R2 && q < t * t) T[r + i] = d + Math.sqrt(q); }
     }
   };
   pune(o[0], o[1], 0);
-  for (let e = 0; e < g.m; e++) {
-    const a = f.d[g.u[e]], b = f.d[g.v[e]]; if (Math.min(a, b) > lim + R) continue;
-    const p = g.geom(e), L = g.L(e); let s = 0;
-    for (let i = 0; i + 1 < p.length; i++) {
-      const l = Math.hypot(p[i + 1][0] - p[i][0], p[i + 1][1] - p[i][1]), n = Math.max(1, Math.ceil(l / 45));
-      for (let j = 0; j < n; j++) { const t = j / n, z = s + l * t; pune(p[i][0] + (p[i + 1][0] - p[i][0]) * t, p[i][1] + (p[i + 1][1] - p[i][1]) * t, Math.min(a + z, b + Math.max(0, L - z))); }
-      s += l;
+  for (let e = 0; e < m; e++) {
+    const a = f.d[u[e]], b = f.d[v[e]]; if (a > lim + R && b > lim + R) continue;
+    const L = g.L(e), z = go[e + 1]; let s = 0, ax = xy[2 * u[e]] / 2, ay = xy[2 * u[e] + 1] / 2;
+    for (let i = go[e]; i <= z; i++) {
+      const bx = (i < z ? gp[2 * i] : xy[2 * v[e]]) / 2, by = (i < z ? gp[2 * i + 1] : xy[2 * v[e] + 1]) / 2, l = Math.sqrt((bx - ax) ** 2 + (by - ay) ** 2), n = Math.max(1, Math.ceil(l / 45));
+      for (let j = 0; j < n; j++) { const t = j / n, w = s + l * t; pune(ax + (bx - ax) * t, ay + (by - ay) * t, Math.min(a + w, b + Math.max(0, L - w))); }
+      s += l; ax = bx; ay = by;
     }
-    pune(p[p.length - 1][0], p[p.length - 1][1], b);
+    pune(ax, ay, b);
   }
   // netezire ușoară, ca să nu se vadă pătrățelele
   const S = new Float32Array(T); for (let j = 1; j < W - 1; j++) for (let i = 1; i < W - 1; i++) { const q = j * W + i; S[q] = T[q] * .4 + (T[q - 1] + T[q + 1] + T[q - W] + T[q + W]) * .11 + (T[q - W - 1] + T[q - W + 1] + T[q + W - 1] + T[q + W + 1]) * .04; }
-  return Array.from({ length: max }, (_, m) => inele(S, W, (m + 1) * PAS + 40).map(r => neted(r.map(([x, y]) => [(x - N) * C + o[0], (y - N) * C + o[1]] as P))));
+  const gata: P[][][] = [];
+  return { max, la: m => { const n = Math.min(max, Math.max(1, m)); return (gata[n] ??= inele(S, W, n * PAS + 40).map(r => neted(r.map(([x, y]) => [(x - N) * C + o[0], (y - N) * C + o[1]] as P)))); } };
 }
 /** marching squares: doar inelele exterioare; golurile dinăuntru se ignoră */
 function inele(S: Float32Array, W: number, v: number): P[][] {
@@ -53,10 +56,10 @@ function neted(r: P[], ori = 2): P[] {
 }
 const LL = (r: P[]) => r.map(p => { const [a, b] = toLL(p); return [Math.round(a * 1e6) / 1e6, Math.round(b * 1e6) / 1e6] as P; });
 /** ce desenăm la raza aleasă: tot ce e în afară (umbrit), marginea și treptele din 5 în 5 minute */
-export function zonaDeMers(cont: P[][][], raza: number, [w, s, e, n]: number[]): GeoJSON.Feature[] {
-  const M = .06, r = cont[Math.min(cont.length, Math.max(1, raza)) - 1].map(LL), afara: P[] = [[w - M, s - M], [e + M, s - M], [e + M, n + M], [w - M, n + M], [w - M, s - M]];
+export function zonaDeMers(cont: Contururi, raza: number, [w, s, e, n]: number[]): GeoJSON.Feature[] {
+  const M = .06, r = cont.la(raza).map(LL), afara: P[] = [[w - M, s - M], [e + M, s - M], [e + M, n + M], [w - M, n + M], [w - M, s - M]];
   const f: GeoJSON.Feature[] = [{ type: 'Feature', properties: { k: 'afara' }, geometry: { type: 'Polygon', coordinates: [afara, ...r.map(x => [...x].reverse())] } }];
   for (const x of r) f.push({ type: 'Feature', properties: { k: 'margine' }, geometry: { type: 'LineString', coordinates: x } });
-  for (let m = 5; m < raza; m += 5) for (const x of cont[m - 1]) f.push({ type: 'Feature', properties: { k: 'treapta', t: `${m} min` }, geometry: { type: 'LineString', coordinates: LL(x) } });
+  for (let m = 5; m < raza; m += 5) for (const x of cont.la(m)) f.push({ type: 'Feature', properties: { k: 'treapta', t: `${m} min` }, geometry: { type: 'LineString', coordinates: LL(x) } });
   return f;
 }

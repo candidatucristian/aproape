@@ -1,6 +1,8 @@
 // Graful pietonal: aici se calculează, direct pe telefon, distanțele și traseele.
 // Coordonatele sunt în metri față de Piața Universității (x spre est, y spre nord).
 
+import { desfa } from './strans';
+
 export type P = [number, number];
 export const ORIG: P = [26.1025, 44.4353];
 const KX = 111320 * Math.cos((ORIG[1] * Math.PI) / 180), KY = 111132;
@@ -27,22 +29,10 @@ export class Graf {
   xy: Int16Array; gp: Int16Array;
   len: Uint16Array; name: Uint16Array; kind: Uint8Array;
   private start: Uint32Array; private adj: Uint32Array;
-  private cells = new Map<number, number[]>();
+  private grila: Grila;
 
   constructor(buf: ArrayBuffer) {
-    const h = new Uint32Array(buf, 0, 4);
-    if (h[0] !== 0x41505232) throw new Error('graf necunoscut');
-    const n = (this.n = h[1]), m = (this.m = h[2]), k = h[3];
-    let o = 16;
-    const take = (bytes: number) => { const a = o; o += bytes; return a; };
-    this.u = new Uint32Array(buf, take(m * 4), m);
-    this.v = new Uint32Array(buf, take(m * 4), m);
-    this.go = new Uint32Array(buf, take((m + 1) * 4), m + 1);
-    this.xy = new Int16Array(buf, take(n * 4), n * 2);
-    this.gp = new Int16Array(buf, take(k * 4), k * 2);
-    this.len = new Uint16Array(buf, take(m * 2), m);
-    this.name = new Uint16Array(buf, take(m * 2), m);
-    this.kind = new Uint8Array(buf, take(m), m);
+    const g = desfa(buf, 10, 1), { n, m } = g; this.n = n; this.m = m; this.u = g.u; this.v = g.v; this.go = g.go; this.xy = g.xy; this.gp = g.gp; this.len = g.len; this.name = g.name; this.kind = g.oct[0];
     // vecinii fiecărui nod
     const c = new Uint32Array(n + 1);
     for (let e = 0; e < m; e++) { c[this.u[e] + 1]++; c[this.v[e] + 1]++; }
@@ -50,17 +40,8 @@ export class Graf {
     this.start = c.slice(); this.adj = new Uint32Array(2 * m);
     const at = c.slice();
     for (let e = 0; e < m; e++) { this.adj[at[this.u[e]]++] = e; this.adj[at[this.v[e]]++] = e; }
-    // grilă pentru „cea mai apropiată stradă”
-    for (let e = 0; e < m; e++) {
-      const g = this.geom(e), seen = new Set<number>();
-      for (let i = 0; i + 1 < g.length; i++) {
-        const s = Math.max(1, Math.ceil(dist(g[i], g[i + 1]) / (CELL / 2)));
-        for (let j = 0; j <= s; j++) seen.add(this.key(Math.floor((g[i][0] + (g[i + 1][0] - g[i][0]) * j / s) / CELL), Math.floor((g[i][1] + (g[i + 1][1] - g[i][1]) * j / s) / CELL)));
-      }
-      for (const q of seen) { const a = this.cells.get(q); if (a) a.push(e); else this.cells.set(q, [e]); }
-    }
+    this.grila = new Grila(this, CELL);
   }
-  private key(i: number, j: number) { return (i + 4096) * 8192 + (j + 4096); }
   node(i: number): P { return [this.xy[2 * i] / 2, this.xy[2 * i + 1] / 2]; }
   /** punctele unei străzi, de la u la v */
   geom(e: number): P[] {
@@ -72,15 +53,14 @@ export class Graf {
   L(e: number) { return this.len[e] / 10; }
 
   snap(p: P, max = 400): Snap | null {
-    const ci = Math.floor(p[0] / CELL), cj = Math.floor(p[1] / CELL);
-    let best: Snap | null = null;
+    const G = this.grila, ci = Math.floor(p[0] / CELL), cj = Math.floor(p[1] / CELL), q = PUNCT; let best: Snap | null = null;
     for (let r = 0; r * CELL <= max + CELL; r++) {
       if (best && best.off < (r - 1) * CELL) break;
-      for (let i = ci - r; i <= ci + r; i++) for (let j = cj - r; j <= cj + r; j++) {
-        if (Math.max(Math.abs(i - ci), Math.abs(j - cj)) !== r) continue;
-        for (const e of this.cells.get(this.key(i, j)) ?? []) {
-          const q = nearest(this.geom(e), p);
-          if (!best || q.off < best.off) best = { e, t: Math.min(1, q.at / Math.max(.01, q.len)), p: q.p, off: q.off };
+      for (let i = ci - r; i <= ci + r; i++) for (let j = cj - r, pas = r && Math.abs(i - ci) < r ? 2 * r : 1; j <= cj + r; j += pas) {
+        const c = G.patrat(i, j); if (c < 0) continue;
+        for (let k = G.de[c]; k < G.de[c + 1]; k++) {
+          const e = G.st[k]; catre(this, e, p[0], p[1]); if (best && q.off >= best.off) continue;
+          best = { e, t: Math.min(1, q.at / Math.max(.01, q.len)), p: [q.x, q.y], off: q.off };
         }
       }
     }
@@ -89,28 +69,20 @@ export class Graf {
 
   /** Toate străzile aflate la cel mult r metri: o stație de metrou are intrări de jur împrejur. */
   around(p: P, r: number): Snap[] {
-    const out: Snap[] = [], seen = new Set<number>(), k = Math.ceil(r / CELL), ci = Math.floor(p[0] / CELL), cj = Math.floor(p[1] / CELL);
-    for (let i = ci - k; i <= ci + k; i++) for (let j = cj - k; j <= cj + k; j++) for (const e of this.cells.get(this.key(i, j)) ?? []) {
-      if (seen.has(e)) continue; seen.add(e);
-      const q = nearest(this.geom(e), p); if (q.off > r) continue;
-      out.push({ e, t: Math.min(1, q.at / Math.max(.01, q.len)), p: q.p, off: 0 });
-    }
-    return out;
+    return langa(this, this.grila, p, r).map(s => ({ ...s, off: 0 }));
   }
 
   /** Distanța de la un punct la toate străzile din jur (Dijkstra). */
   field(from: P, limit = Infinity): Field | null {
     const s = this.snap(from); if (!s) return null;
     const d = new Float32Array(this.n).fill(Infinity), via = new Int32Array(this.n).fill(-1);
-    const heap = new Heap(), L = this.L(s.e);
+    const heap = new Heap(), L = this.L(s.e), { start, adj, u, v, len } = this;
     const put = (x: number, w: number, e: number) => { if (w < d[x] - 1e-3 && w <= limit) { d[x] = w; via[x] = e; heap.push(w, x); } };
-    put(this.u[s.e], s.off + L * s.t, s.e); put(this.v[s.e], s.off + L * (1 - s.t), s.e);
+    put(u[s.e], s.off + L * s.t, s.e); put(v[s.e], s.off + L * (1 - s.t), s.e);
     while (heap.size) {
       const w = heap.topKey(), x = heap.pop();
       if (w > d[x] + 1e-3) continue;
-      for (let i = this.start[x]; i < this.start[x + 1]; i++) {
-        const e = this.adj[i]; put(this.u[e] === x ? this.v[e] : this.u[e], w + this.L(e), e);
-      }
+      for (let i = start[x], z = start[x + 1]; i < z; i++) { const e = adj[i], y = u[e] === x ? v[e] : u[e], t = w + len[e] / 10; if (t < d[y] - 1e-3) put(y, t, e); }
     }
     return { from, snap: s, d, via, lim: limit };
   }
@@ -193,17 +165,18 @@ export function slice(g: P[], a: number, b: number): P[] {
   return r.length > 1 ? r : [g[g.length - 1], g[g.length - 1]];
 }
 
+/** coadă de priorități pe tablouri fixe, care cresc la nevoie */
 export class Heap {
-  private k: number[] = []; private v: number[] = [];
-  get size() { return this.k.length; }
+  private k = new Float64Array(1024); private v = new Int32Array(1024); size = 0;
   topKey() { return this.k[0]; }
   push(key: number, val: number) {
-    const { k, v } = this; let i = k.length; k.push(key); v.push(val);
+    if (this.size === this.k.length) { const k = new Float64Array(this.size * 2), v = new Int32Array(this.size * 2); k.set(this.k); v.set(this.v); this.k = k; this.v = v; }
+    const { k, v } = this; let i = this.size++;
     while (i) { const p = (i - 1) >> 1; if (k[p] <= key) break; k[i] = k[p]; v[i] = v[p]; i = p; }
     k[i] = key; v[i] = val;
   }
   pop() {
-    const { k, v } = this, r = v[0], key = k.pop()!, val = v.pop()!, n = k.length;
+    const { k, v } = this, r = v[0], n = --this.size, key = k[n], val = v[n];
     if (n) {
       let i = 0;
       while (true) { let c = 2 * i + 1; if (c >= n) break; if (c + 1 < n && k[c + 1] < k[c]) c++; if (k[c] >= key) break; k[i] = k[c]; v[i] = v[c]; i = c; }
@@ -211,4 +184,55 @@ export class Heap {
     }
     return r;
   }
+}
+
+/** ce au în comun străzile pentru mers și cele pentru mașină */
+export interface Linii { n: number; m: number; u: Uint32Array; v: Uint32Array; go: Uint32Array; xy: Int16Array; gp: Int16Array }
+/** Grila de căutare: ce străzi trec prin fiecare pătrat. Două tablouri mari, nu zeci de mii de liste mici: se face de câteva ori mai repede. */
+export class Grila {
+  de: Uint32Array; st: Uint32Array; private x0 = 0; private y0 = 0; private w = 0; private h = 0;
+  constructor(g: Linii, public C: number) {
+    const { u, v, go, xy, gp, m } = g; let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
+    for (const a of [xy, gp]) for (let i = 0; i < a.length; i += 2) { const x = a[i], y = a[i + 1]; if (x < x1) x1 = x; if (x > x2) x2 = x; if (y < y1) y1 = y; if (y > y2) y2 = y; }
+    if (!m) { x1 = y1 = x2 = y2 = 0; }
+    this.x0 = Math.floor(x1 / 2 / C); this.y0 = Math.floor(y1 / 2 / C); this.w = Math.floor(x2 / 2 / C) - this.x0 + 1; this.h = Math.floor(y2 / 2 / C) - this.y0 + 1;
+    const { x0, y0, h } = this, n = this.w * h; let cc = new Uint32Array(m * 3 + 64), ee = new Uint32Array(m * 3 + 64), z = 0; const de = (this.de = new Uint32Array(n + 1));
+    for (let e = 0; e < m; e++) {
+      let ax = xy[2 * u[e]] / 2, ay = xy[2 * u[e] + 1] / 2; const prim = z, a = go[e], b = go[e + 1]; let ult = -1;
+      for (let i = a; i <= b; i++) {
+        const bx = (i < b ? gp[2 * i] : xy[2 * v[e]]) / 2, by = (i < b ? gp[2 * i + 1] : xy[2 * v[e] + 1]) / 2, dx = bx - ax, dy = by - ay, s = Math.max(1, Math.ceil(Math.sqrt(dx * dx + dy * dy) / (C / 2)));
+        for (let j = 0; j <= s; j++) {
+          const c = (Math.floor((ax + (dx * j) / s) / C) - x0) * h + Math.floor((ay + (dy * j) / s) / C) - y0; if (c === ult) continue; ult = c; let q = z - 1; while (q >= prim && cc[q] !== c) q--; if (q >= prim) continue;
+          if (z === cc.length) { const c2 = new Uint32Array(z * 2), e2 = new Uint32Array(z * 2); c2.set(cc); e2.set(ee); cc = c2; ee = e2; }
+          cc[z] = c; ee[z++] = e; de[c + 1]++;
+        }
+        ax = bx; ay = by;
+      }
+    }
+    for (let i = 0; i < n; i++) de[i + 1] += de[i];
+    const at = de.slice(), st = (this.st = new Uint32Array(z)); for (let i = 0; i < z; i++) st[at[cc[i]]++] = ee[i];
+  }
+  /** numărul pătratului, sau −1 dacă e în afara hărții */
+  patrat(i: number, j: number) { const a = i - this.x0, b = j - this.y0; return a < 0 || b < 0 || a >= this.w || b >= this.h ? -1 : a * this.h + b; }
+}
+/** rezultatul lui `catre`: se refolosește, ca să nu creeze mii de obiecte la fiecare căutare */
+const PUNCT = { off: 0, at: 0, len: 0, x: 0, y: 0 };
+/** cel mai apropiat punct de pe strada e, pus în PUNCT */
+function catre(g: Linii, e: number, px: number, py: number) {
+  const { xy, gp, go } = g, u = g.u[e], v = g.v[e], a = go[e], b = go[e + 1]; let ax = xy[2 * u] / 2, ay = xy[2 * u + 1] / 2, bun = Infinity, acc = 0, at = 0, x = ax, y = ay;
+  for (let i = a; i <= b; i++) {
+    const bx = (i < b ? gp[2 * i] : xy[2 * v]) / 2, by = (i < b ? gp[2 * i + 1] : xy[2 * v + 1]) / 2, dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy, l = Math.sqrt(l2), t = l2 ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / l2)) : 0;
+    const qx = ax + dx * t, qy = ay + dy * t, o = (px - qx) * (px - qx) + (py - qy) * (py - qy); if (o < bun) { bun = o; at = acc + l * t; x = qx; y = qy; }
+    acc += l; ax = bx; ay = by;
+  }
+  PUNCT.off = Math.sqrt(bun); PUNCT.at = at; PUNCT.len = acc; PUNCT.x = x; PUNCT.y = y;
+}
+/** toate străzile aflate la cel mult r metri de un punct */
+export function langa(g: Linii, G: Grila, p: P, r: number): Snap[] {
+  const out: Snap[] = [], seen = new Set<number>(), q = PUNCT, k = Math.ceil(r / G.C), ci = Math.floor(p[0] / G.C), cj = Math.floor(p[1] / G.C);
+  for (let i = ci - k; i <= ci + k; i++) for (let j = cj - k; j <= cj + k; j++) {
+    const c = G.patrat(i, j); if (c < 0) continue;
+    for (let s = G.de[c]; s < G.de[c + 1]; s++) { const e = G.st[s]; if (seen.has(e)) continue; seen.add(e); catre(g, e, p[0], p[1]); if (q.off <= r) out.push({ e, t: Math.min(1, q.at / Math.max(.01, q.len)), p: [q.x, q.y], off: q.off }); }
+  }
+  return out;
 }

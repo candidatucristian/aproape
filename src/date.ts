@@ -1,6 +1,7 @@
 // Încărcarea datelor și modelul locurilor.
-import { Graf, PAS, dist, type Field, type P, type Path, type Snap } from './graf';
-import { contururi } from './zona';
+import { Semne } from './semne';
+import { Graf, PAS, dist, minute, type Field, type P, type Path, type Snap } from './graf';
+import { contururi, type Contururi } from './zona';
 import { Auto } from './masina';
 import { Transport, type LiniiBrut } from './transport';
 
@@ -11,6 +12,8 @@ export interface Loc {
   /** metri de mers din locul unde ești (Infinity = prea departe) */
   d: number;
   snaps?: Snap[];
+  /** stațiile cu același nume, adunate într-un singur rând la căutare: „Autobuz și troleibuz” */
+  felul?: string;
   /** locurile faimoase: unde stă pe hartă, poza mică, o propoziție, cât de cunoscut e */
   loc?: P; poza?: string; text?: string; rang?: number; mare?: number;
 }
@@ -33,6 +36,7 @@ export const CATS: Cat[] = [
   { id: 'ban', n: 'Bănci', icon: 'bank', pin: 'al', subs: [{ id: 'bn', n: 'Bănci' }] },
   { id: 'ben', n: 'Benzinării', icon: 'gas-pump', pin: 'al', subs: [{ id: 'be', n: 'Benzinării' }] },
 ];
+export { minute };
 export const catOf = (sub: string) => CATS.find(c => c.subs.some(s => s.id === sub));
 export const subOf = (id: string) => CATS.flatMap(c => c.subs).find(s => s.id === id)!;
 export const FEL: Record<string, string> = { re: 'Restaurant', ff: 'Fast-food', ca: 'Cafenea', pa: 'Patiserie', ba: 'Bar', su: 'Supermarket', mi: 'Magazin', ma: 'Mall', fa: 'Farmacie', bn: 'Bancă', be: 'Benzinărie', mo: 'Loc cunoscut', mz: 'Muzeu', bi: 'Biserică', pr: 'Parc', m: 'Metrou', t: 'Tramvai', b: 'Autobuz', o: 'Troleibuz', g: 'Tren' };
@@ -94,13 +98,18 @@ export class Baza {
   /** drumul cu mașina și liniile de transport se încarcă după ce apare harta */
   auto: Auto | null = null; tr: Transport | null = null;
   private peFel = new Map<string, Loc[]>(); private gata = new Set<string>();
-  constructor(public graf: Graf, public strazi: string[], public meta: Meta, L: Record<'n' | 'c' | 't' | 'a' | 'p' | 'w', string[]> & Record<'x' | 'y', number[]>, S: { statii: { m: Mod; n: string; l: string[]; pts: P[] }[]; linii: Record<string, P[]> }, V: Repere = { locuri: [], zone: [] }, public numere: Record<string, number[]> = {}) {
-    this.locuri = L.n.map((n, i) => ({ id: 'l' + i, fel: 'loc', n, sub: L.c[i], tag: L.t[i], a: L.a[i], tel: L.p[i], web: L.w[i], pts: [[L.x[i], L.y[i]]], linii: [], d: Infinity }));
+  constructor(public graf: Graf, public strazi: string[], public meta: Meta, L: Record<'n' | 'c' | 't' | 'a', string[]> & Record<'x' | 'y', number[]>, S: { statii: { m: Mod; n: string; l: string[]; pts: P[] }[]; linii: Record<string, P[]> }, V: Repere = { locuri: [], zone: [] }, public numere: Record<string, number[]> = {}) {
+    this.locuri = L.n.map((n, i) => ({ id: 'l' + i, fel: 'loc', n, sub: L.c[i], tag: L.t[i], a: L.a[i], tel: '', web: '', pts: [[L.x[i], L.y[i]]], linii: [], d: Infinity }));
     this.statii = S.statii.map((s, i) => ({ id: 's' + i, fel: 'statie', n: s.n, sub: s.m, tag: s.l.join(' '), a: '', tel: '', web: '', pts: s.pts, linii: s.l, mod: s.m, d: Infinity }));
     this.linii = S.linii; this.zone = V.zone;
     this.repere = V.locuri.map(v => ({ id: 'v' + v.k, fel: 'loc', n: v.n, sub: v.c, tag: '', a: '', tel: '', web: '', pts: v.i, loc: v.p, poza: v.z ?? v.k, text: v.t, rang: v.r, mare: v.m ?? 0, linii: [], d: Infinity }));
     for (const x of [...this.locuri, ...this.statii, ...this.repere]) if (x.sub) { const a = this.peFel.get(x.sub); if (a) a.push(x); else this.peFel.set(x.sub, [x]); }
   }
+  private _semne: Semne | null = null;
+  /** reperele de pe drum; se așază o singură dată, când e nevoie */
+  get semne(): Semne { return (this._semne ??= new Semne(this.locuri, this.statii, this.repere)); }
+  /** telefoanele și site-urile vin separat, după ce apare ecranul: nu e nevoie de ele la pornire */
+  async detalii(): Promise<void> { if (DEMO) return; const d = await json<{ p: string[]; w: string[] }>(url('data/detalii.json')); this.locuri.forEach((x, i) => { x.tel = d.p[i] ?? ''; x.web = d.w[i] ?? ''; }); }
   async moduri(): Promise<void> {
     if (DEMO) return;
     await Promise.all([gz(url('data/auto.bin.gz')).then(b => { this.auto = new Auto(b); }), json<LiniiBrut>(url('data/linii.json')).then(b => { this.tr = new Transport(b, this.graf); })]);
@@ -153,6 +162,13 @@ export class Baza {
       this.gata.add(cheie);
     }
     return src;
+  }
+  /** Pentru ecranul de pornire: doar ce e în 20 de minute sau, dacă nu e nimic, cel mai apropiat. Nu măsoară tot orașul. */
+  imprejur(sub: string): Loc[] {
+    const f = this.field; if (!f) return []; const lim = 20.5 * PAS + 40, ok: Loc[] = []; let min = Infinity;
+    const e = (this.peFel.get(sub) ?? []).map(x => { let d = Infinity; for (const p of x.pts) d = Math.min(d, dist(p, f.from)); return { x, d: d * .9 }; }).sort((a, b) => a.d - b.d);
+    for (const { x, d } of e) { if (d > lim && min <= d) break; const m = this.masoara(x); if (!isFinite(m)) continue; ok.push(x); if (m < min) min = m; }
+    return ok.sort((a, b) => a.d - b.d);
   }
   lista(sub: string, tab = ''): Loc[] {
     const bun = (x: Loc) => !tab || (sub === 'm' ? x.linii.includes(tab) : sub === 'su' ? x.tag === tab : x.tag.includes(tab));
@@ -218,10 +234,21 @@ export class Baza {
       if (!ad.some(x => x)) str.forEach(({ s }, i) => r.push({ s: -4000 + i, x: { ...s.x, text: `Nu am numărul ${nr[1]}. ${s.x.text}` } }));
     }
     // dintr-o stradă lungă luăm punctul cel mai apropiat de tine
-    const out = r.sort((a, b) => a.s - b.s).slice(0, 30).map(({ x }) => (x.fel === 'strada' && x.pts.length > 1 ? { ...x, pts: [x.pts.reduce((a, p) => (dist(p, o) < dist(a, o) ? p : a))], snaps: undefined } : x));
+    const out = this.aduna(r.sort((a, b) => a.s - b.s).slice(0, 44).map(q => q.x)).slice(0, 30).map(x => (x.fel === 'strada' && x.pts.length > 1 ? { ...x, pts: [x.pts.reduce((a, p) => (dist(p, o) < dist(a, o) ? p : a))], snaps: undefined } : x));
     for (const x of out) this.masoara(x);
     return out;
   }
+  /** aceeași stație de autobuz, troleibuz și tramvai apare o singură dată, cu toate liniile */
+  private aduna(a: Loc[]): Loc[] {
+    const o: Loc[] = [], g = new Map<string, number[]>(); for (const x of a) {
+      if (x.mod !== 't' && x.mod !== 'b' && x.mod !== 'o') { o.push(x); continue; }
+      const k = plain(x.n), i = (g.get(k) ?? []).find(i => o[i].pts.some(p => x.pts.some(q => dist(p, q) < 160)));
+      if (i === undefined) { g.set(k, [...(g.get(k) ?? []), o.length]); o.push(x); continue; }
+      const y = o[i], f = [...new Set([...(y.felul ?? FEL[y.mod!]).toLowerCase().split(/, | și /), FEL[x.mod].toLowerCase()])], t = f.length > 1 ? f.slice(0, -1).join(', ') + ' și ' + f[f.length - 1] : f[0];
+      o[i] = { ...y, id: y.id + '+' + x.id, felul: t[0].toUpperCase() + t.slice(1), pts: [...y.pts, ...x.pts], linii: [...new Set([...y.linii, ...x.linii])], snaps: undefined };
+    }
+    return o;
+  }
   /** contururile zonei în care ajungi pe jos, pentru fiecare minut de la 1 la 20 */
-  contururi(max = 20): P[][][] { return this.field ? contururi(this.graf, this.field, max) : []; }
+  contururi(max = 20): Contururi | null { return this.field ? contururi(this.graf, this.field, max) : null; }
 }

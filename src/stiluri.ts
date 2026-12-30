@@ -37,6 +37,8 @@ const baza: any = ['coalesce', ['get', 'b'], 0];
 const PRAG: [number, number][] = [[14.2, 170], [14.9, 85], [15.5, 45], [16.8, 0]];
 const pozaO: any = ['interpolate', ['linear'], ['zoom'], ...PRAG.flatMap(([z, m], i) => [z, i ? ['case', ['>', ['get', 'm'], PRAG[i - 1][1]], 0, 1] : 1, z + .12, ['case', ['>', ['get', 'm'], m], 0, 1]])];
 const pozaS = (a: number): any => ['match', ['get', 'r'], 1, a, 2, a * .8, a * .68];
+/** traseul: urmează strada, dar de foarte aproape nu se mai lățește, ca să nu acopere tot */
+const latRuta = (k = 1): any => ['interpolate', ['linear'], ['zoom'], 15, 6 * k, 16.4, 9 * k, 17.4, 16 * k, 19, 19 * k];
 
 export function stil(T: Tema, zona: number[]): ml.StyleSpecification {
   const geo = (data = FC()) => ({ type: 'geojson' as const, data, tolerance: .2 }), rot = { 'line-cap': 'round', 'line-join': 'round' } as const;
@@ -60,8 +62,8 @@ export function stil(T: Tema, zona: number[]): ml.StyleSpecification {
     { id: 'plat', type: 'fill', ...oras, 'source-layer': 'cladiri', minzoom: T.casaMin ?? 13, layout: { visibility: 'none' }, paint: { 'fill-color': ['case', ['has', 'c'], T.tigla, perete(T)] as any, 'fill-outline-color': T.margine, 'fill-opacity': T.fundal === 'sat' ? .28 : 1 } },
     { id: 'repere-plat', type: 'fill', ...oras, 'source-layer': 'repere', minzoom: 14, layout: { visibility: 'none', 'fill-sort-key': ['get', 'h'] }, paint: { 'fill-color': ['get', 'c'], 'fill-antialias': true } },
     { id: 'linii', type: 'line', source: 'linii', layout: rot, paint: { 'line-color': ['get', 'c'], 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 3.5, 15, 7], 'line-offset': ['get', 'o'] } },
-    { id: 'ruta-parcurs', type: 'line', source: 'ruta', filter: ['==', ['get', 'k'], 'gata'], layout: rot, paint: { 'line-color': T.sina, 'line-width': met(5, 4) } },
-    { id: 'ruta', type: 'line', source: 'ruta', filter: ['==', ['get', 'k'], 'drum'], layout: rot, paint: { 'line-color': ['coalesce', ['get', 'c'], T.ruta] as any, 'line-width': met(6, 6) } },
+    { id: 'ruta-parcurs', type: 'line', source: 'ruta', filter: ['==', ['get', 'k'], 'gata'], layout: rot, paint: { 'line-color': T.sina, 'line-width': latRuta(.8) } },
+    { id: 'ruta', type: 'line', source: 'ruta', filter: ['==', ['get', 'k'], 'drum'], layout: rot, paint: { 'line-color': ['coalesce', ['get', 'c'], T.ruta] as any, 'line-width': latRuta() } },
     { id: 'cladiri', type: 'fill-extrusion', ...oras, 'source-layer': 'cladiri', minzoom: T.casaMin ?? 0, paint: { 'fill-extrusion-color': casa(T), 'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-vertical-gradient': true, 'fill-extrusion-opacity': T.casaO ?? 1 } },
     { id: 'tigla', type: 'fill-extrusion', ...oras, 'source-layer': 'cladiri', minzoom: Math.max(15, T.casaMin ?? 0), filter: ['has', 'c'], paint: { 'fill-extrusion-color': T.tigla, 'fill-extrusion-base': ['get', 'h'], 'fill-extrusion-height': ['+', ['get', 'h'], .9], 'fill-extrusion-opacity': T.casaO ?? 1 } },
     { id: 'repere', type: 'fill-extrusion', ...oras, 'source-layer': 'repere', minzoom: 14, paint: { 'fill-extrusion-color': ['get', 'c'], 'fill-extrusion-base': baza, 'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-vertical-gradient': false } },
@@ -70,7 +72,7 @@ export function stil(T: Tema, zona: number[]): ml.StyleSpecification {
     { id: 'izo-margine', type: 'line', source: 'izo', filter: ['==', ['get', 'k'], 'margine'], layout: rot, paint: { 'line-color': T.ruta, 'line-width': 3.2, 'line-opacity': .92 } },
     { id: 'izo-min', type: 'symbol', source: 'izo', filter: ['==', ['get', 'k'], 'treapta'], layout: { 'symbol-placement': 'line', 'symbol-spacing': 420, 'text-field': ['get', 't'], 'text-font': ['Mona Harta Bold'], 'text-size': 12 }, paint: { 'text-color': T.ruta, 'text-halo-color': T.halou, 'text-halo-width': 2 } },
     // traseul se ghicește și prin clădiri, ca să nu-l pierzi după un bloc
-    { id: 'ruta-peste', type: 'line', source: 'ruta', filter: ['==', ['get', 'k'], 'drum'], layout: rot, paint: { 'line-color': ['coalesce', ['get', 'c'], T.ruta] as any, 'line-width': met(6, 6), 'line-opacity': .3 } },
+    { id: 'ruta-peste', type: 'line', source: 'ruta', filter: ['==', ['get', 'k'], 'drum'], layout: rot, paint: { 'line-color': ['coalesce', ['get', 'c'], T.ruta] as any, 'line-width': latRuta(), 'line-opacity': .3 } },
     // bucățile de mers pe jos, când restul drumului e cu altceva
     { id: 'ruta-pas', type: 'line', source: 'ruta', filter: ['==', ['get', 'k'], 'pas'], layout: rot, paint: { 'line-color': T.ruta, 'line-width': 5.5, 'line-dasharray': [.01, 1.75] } },
     !!T.curbe && { id: 'curbe-nume', type: 'symbol', source: 'curbe', minzoom: 12.5, filter: ['==', ['%', ['get', 'm'], 10], 0], layout: { 'symbol-placement': 'line', 'text-field': ['concat', ['get', 'm'], ' m'], 'text-font': ['Mona Harta Semibold'], 'text-size': 11, 'symbol-spacing': 420 }, paint: { 'text-color': T.curbe, 'text-halo-color': T.halou, 'text-halo-width': 1.4 } },

@@ -9,12 +9,13 @@ Aplicația online: https://candidatucristian.github.io/aproape/ (se actualizeaz�
 - arată pe hartă 56 de locuri cunoscute (Ateneul, Arcul de Triumf, Casa Presei, Mogoșoaia, parcuri, muzee), cu poză mică de departe și clădire 3D colorată de aproape;
 - arată drumul până la locul ales pe jos, cu mașina sau cu transportul în comun (metrou, tramvai, troleibuz, autobuz), pe străzile și liniile reale;
 - ține minte locurile tale (Acasă, Serviciu, prieteni) și pornește spre ele dintr-o apăsare;
-- găsește adrese cu număr;
+- găsește adrese cu număr și ține minte ultimele căutări;
 - întoarce harta după telefon, cu busola;
 - are cinci hărți (machetă, normală, geografie, satelit, noapte), văzute de sus (2D) sau în perspectivă (3D);
 - te ghidează pas cu pas, cu distanța actualizată din GPS, și reface drumul dacă o iei pe altă stradă;
+- spune cotiturile după ce vezi pe stradă („la dreapta, la farmacia Dr. Max”), nu doar după metri, iar la sosire îți arată clădirile cunoscute pe lângă care ai trecut. Reperele se aleg pe telefon, din locurile din jurul fiecărei cotituri (`src/semne.ts`);
 - merge și fără internet după prima deschidere; tot orașul se poate descărca din panoul „Harta”;
-- nu trimite nicăieri locația sau locurile salvate: totul se calculează și rămâne pe telefon.
+- nu trimite nicăieri locația, locurile salvate sau căutările: totul se calculează și rămâne pe telefon.
 
 ## Pornire
 ```
@@ -36,6 +37,8 @@ Se refac în ordinea asta:
 4. `python tools/fundal.py`: satelit și relief;
 5. `node tools/placi.mjs`: bucățile de hartă.
 
+Străzile se scriu strâns, ca diferențe față de vecin (`tools/strange.py`, citite de `src/strans.ts`), iar adresele locurilor se curăță cu `tools/adrese.py`; amândouă sunt chemate de scripturile de mai sus. Telefoanele și site-urile stau separat, în `detalii.json`, și se descarcă după ce apare harta.
+
 Clădirile cunoscute sunt descrise în `tools/repere.py`: pe părțile lor din OpenStreetMap unde există (coloane, turnuri, cupole), iar unde nu, construite de noi pe conturul real. Culorile sunt alese de noi, nu măsurate. Pozele mici se fac din aceleași modele, cu Blender: `python tools/miniaturi.py <folder de lucru>/modele.pkl <folder poze>`, apoi încă o dată cu `--foaie`.
 
 Fundalurile hărților „Satelit” și „Geografie” se refac cu `python tools/fundal.py`:
@@ -47,5 +50,6 @@ Fundalurile hărților „Satelit” și „Geografie” se refac cu `python too
 - poziția reală a autobuzelor: așteptarea e o medie, după cât de des trece linia la ora aceea;
 - vocea și navigarea cu ecranul blocat;
 - programul locurilor;
+- reperele de la cotituri vin din aceeași listă de locuri: dacă un magazin s-a închis între timp, indicația îl pomenește în continuare;
 - numerele de pe străzi vin din OpenStreetMap; unde lipsesc, aplicația spune că poziția e aproximativă;
 - unele înălțimi de clădiri sunt estimate.
