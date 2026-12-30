@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { Bara, Cautare, type ModBara } from './bara';
+import { Bara, Cautare, type Capat, type ModBara } from './bara';
 import { CATS, DEMO, cale, catOf, minute, type Baza, type Cat, type Loc } from './date';
 import { Locul, Lista, Min, Sosire, Straturi, Subsol, Sursa } from './ecrane';
 import { dist, toLL, toM, type P, type Path } from './graf';
@@ -14,13 +14,15 @@ import { Directia, JosMers, despre, type Mersul } from './mersul';
 import { Apare, Ecranul, Mesaj, SARE, coboara, faraMiscare, sens, urca } from './misca';
 import { ICO, bucatiDin, culLinie, cuModuri, minAuto, minPlan, type Fel, type Plan } from './mod';
 import { Panou, type Niv, type Trepte } from './panou';
+import { CU, Traseul, alesDin, felDin, pornire, type Cu } from './planul';
 import { recente, regaseste, tineMinte, uitaRecente } from './recente';
 import { Rigla, type Masura } from './rigla';
 import { NUME, citeste, nou, ordine, poz as pozSv, scrie, type FelSalvat, type Salvat } from './salvate';
 import type { Stil } from './stiluri';
 import type { Ales, Calatorie, EtLinie } from './transport';
+import { Capete, Drumul } from './traseu';
 
-type Ecran = ({ e: 'start' } | { e: 'alege' } | { e: 'acasa' } | { e: 'lista'; sub: string } | { e: 'loc'; x: Loc } | { e: 'pin'; fel: FelSalvat; id?: string; p: P; a: string } | { e: 'mers'; x: Loc; sim: boolean } | { e: 'ajuns'; x: Loc; m: number; min: number; sim: boolean; fel: Fel; rest: number; plec: P; p: P; vazute: Loc[] })
+type Ecran = ({ e: 'start' } | { e: 'alege' } | { e: 'acasa' } | { e: 'lista'; sub: string } | { e: 'loc'; x: Loc } | { e: 'pin'; fel: FelSalvat; id?: string; /** alegi un capăt al drumului, nu un loc de salvat */ capat?: Capat; p: P; a: string } | { e: 'drum'; /** null = de unde ești */ de: Loc | null; la: Loc | null; cu: Cu; i: number } | { e: 'mers'; x: Loc; sim: boolean } | { e: 'ajuns'; x: Loc; m: number; min: number; sim: boolean; fel: Fel; rest: number; plec: P; p: P; vazute: Loc[]; ales: Ales })
   & { /** al câtelea ecran deschis; unde ai rămas în el, ca să-l regăsești la fel când te întorci */ k?: number; scr?: number; niv?: Niv };
 interface Poz { p: P; acc: number; sursa: 'gps' | 'manual'; strada: string }
 const CUL: Record<string, string> = { re: 'var(--rosu)', ma: 'var(--ambra)', tr: 'var(--alb)', fa: 'var(--verde)', vz: 'var(--pruna)', al: 'var(--gri)' }, OP: Record<string, string> = { tr: 'var(--op)', re: '#D93A14', ma: '#F9B21D', vz: '#96305F' };
@@ -30,6 +32,9 @@ const MSG: Record<EroareGps, string> = {
   indisponibil: 'Nu prind semnal GPS aici. Încearcă afară, sub cerul liber, sau alege un punct pe hartă.',
   lipsa: 'Browserul acesta nu îmi arată unde ești. Alege un punct pe hartă.',
 };
+/** până unde coboară bara cu cele două capete */
+const CAP = 116;
+type EcDrum = Extract<Ecran, { e: 'drum' }>;
 let nr = 0;
 
 export function App({ baza, harta }: { baza: Baza; harta: Harta }) {
@@ -48,7 +53,7 @@ export function App({ baza, harta }: { baza: Baza; harta: Harta }) {
   // cu ce mergi; alegerea ține cât stai pe același loc
   const [gata, setGata] = useState<'' | 'da' | 'nu'>(cuModuri ? '' : 'nu'), [alg, setAlg] = useState<{ id: string; fel: Fel | null; ales: Ales; i: number }>({ id: '', fel: null, ales: '', i: 0 });
   // locurile salvate
-  const [salvate, setSalvate] = useState<Salvat[]>(citeste), [minSv, setMinSv] = useState<MinSv>({}), [adaug, setAdaug] = useState<{ fel: FelSalvat; id?: string } | null>(null), [foaie, setFoaie] = useState<(Foaie & { p: P }) | null>(null);
+  const [salvate, setSalvate] = useState<Salvat[]>(citeste), [minSv, setMinSv] = useState<MinSv>({}), [adaug, setAdaug] = useState<{ fel: FelSalvat; id?: string } | null>(null), [capat, setCapat] = useState<Capat | null>(null), [foaie, setFoaie] = useState<(Foaie & { p: P }) | null>(null);
   const dupaGps = useRef<(() => void) | null>(null);
   // busola
   const busola = useRef(new Busola()), [bus, setBus] = useState(false), rotDe = useRef(Infinity), acRef = useRef<HTMLButtonElement>(null), spusSlab = useRef(false);
@@ -62,7 +67,7 @@ export function App({ baza, harta }: { baza: Baza; harta: Harta }) {
   // Fiecare ecran e un pas în istoric. Căutarea și foile sunt și ele câte un pas, ca „înapoi” să le închidă întâi pe ele.
   const stRef = useRef(st); stRef.current = st;
   const peste = useRef(false), ignora = useRef(0);
-  const scoate = () => { peste.current = false; setCauta(false); setScris(''); setStraturi(false); setFoaie(null); setAdaug(null); inp.current?.blur(); };
+  const scoate = () => { peste.current = false; setCauta(false); setScris(''); setStraturi(false); setFoaie(null); setAdaug(null); setCapat(null); inp.current?.blur(); };
   const deschidePeste = (f: () => void) => { if (peste.current) scoate(); else if (!DEMO) history.pushState({ n: stRef.current.length }, ''); peste.current = true; f(); };
   const sari = (d: number) => { if (DEMO || !d) return; ignora.current++; setTimeout(() => { ignora.current = 0; }, 700); history.go(-d); };
   const inchidePeste = () => { if (!peste.current) return; scoate(); sari(1); };
@@ -73,6 +78,8 @@ export function App({ baza, harta }: { baza: Baza; harta: Harta }) {
     const t = inloc ? [...s.slice(0, -1), e] : [...s, e]; pune(t, inloc ? 0 : 1); if (DEMO) return;
     if (inloc) { history.replaceState({ n: t.length }, ''); if (strat) sari(1); } else strat ? history.replaceState({ n: t.length }, '') : history.pushState({ n: t.length }, '');
   }, []);
+  /** schimbă ce ai ales în „De unde, până unde”, fără ecran nou */
+  const schimba = (p: Partial<EcDrum>) => { const s = stRef.current, v = s[s.length - 1]; if (v.e !== 'drum') return; const t = [...s.slice(0, -1), { ...v, i: 0, ...p }]; stRef.current = t; setSt(t); setMutat(false); };
   const lui = (n: number) => { if (R.current.ec.e === 'mers') opreste(true); if (n > 0 && n < stRef.current.length) pune(stRef.current.slice(0, n), -1); };
   const inapoi = useCallback(() => (DEMO ? lui(stRef.current.length - 1) : history.back()), []);
   const acasa = useCallback(() => { const s = stRef.current, d = s.length - 1 + +peste.current; if (peste.current) scoate(); const a = s.find(x => x.e === 'acasa'); pune([{ e: 'acasa', k: ++nr, scr: a?.scr }], s[0].e === 'start' ? 1 : -1); if (!DEMO) { if (d) sari(d); history.replaceState({ n: 1 }, ''); } }, []);
@@ -124,13 +131,17 @@ export function App({ baza, harta }: { baza: Baza; harta: Harta }) {
     const j = p.jos ? p.jos.len / 80 : Infinity; if (j <= 30) return 'jos'; const m = mem.get('departe');
     if (m === 'auto' && p.auto) return 'auto'; if (m === 'jos' && p.jos) return 'jos'; return p.tr.length && p.tr[0].min < j * .8 ? 'tr' : j > 45 && p.auto ? 'auto' : 'jos';
   };
-  const F = ec.e === 'loc' && alg.id === ec.x.id ? alg : { id: ec.e === 'loc' ? ec.x.id : '', fel: null, ales: '' as Ales, i: 0 }, fel: Fel = F.fel ?? (plan ? implicit(plan) : 'jos'), cal = plan?.tr[F.i] ?? null;
-  const ruta = !plan ? null : fel === 'jos' ? plan.jos : fel === 'auto' ? plan.auto : null, minDrum = plan ? minPlan(plan, fel, F.i) : null;
+  // „De unde, până unde”
+  const dr = ec.e === 'drum' ? ec : null, plecDe = dr?.de ? pornire(dr.de, dr.la) : null, aici = !plecDe || (poz?.sursa === 'gps' && dist(plecDe, poz.p) < 60);
+  const T = useMemo(() => (dr?.la && poz ? new Traseul(baza, plecDe ?? poz.p, dr.la) : null), [dr?.de, dr?.la, dr?.de ? 0 : ver, gata]), planT = useMemo(() => (T && dr ? T.plan(dr.cu) : null), [T, dr?.cu]);
+  const F = ec.e === 'loc' && alg.id === ec.x.id ? alg : { id: ec.e === 'loc' ? ec.x.id : '', fel: null, ales: '' as Ales, i: 0 }, fel: Fel = dr ? felDin(dr.cu) : F.fel ?? (plan ? implicit(plan) : 'jos'), pl = planT ?? plan, varianta = dr ? dr.i : F.i, cal = pl?.tr[varianta] ?? null;
+  const ruta = !pl ? null : fel === 'jos' ? pl.jos : fel === 'auto' ? pl.auto : null, minDrum = pl && !T?.aici ? minPlan(pl, fel, varianta) : null;
   const alegeFel = (f: Fel) => { if (plan?.jos && plan.jos.len > 2400) mem.set('departe', f); setMutat(false); setAlg({ ...F, fel: f }); };
 
-  function porneste(x: Loc, simulat: boolean, f: Fel, p: Plan, c: Calatorie | null, inloc = false) {
+  const alesAcum = (): Ales => (dr ? alesDin(dr.cu) : ec.e === 'ajuns' ? ec.ales : F.ales);
+  function porneste(x: Loc, simulat: boolean, f: Fel, p: Plan, c: Calatorie | null, inloc = false, din?: P) {
     const path = f === 'auto' ? p.auto : f === 'jos' ? p.jos : c?.et[0].path; if (!path) return spune('Nu găsesc un drum până acolo.');
-    const m: Mersul = { u: null!, path, x, total: path.len, t0: Date.now(), sim: simulat, vis: 0, bear: 0, raw: path.pts[0], off: 0, fel: f, i: 0, faza: '', urcat: 0, de: null, plec: poz!.p, vazute: [], ...(f === 'auto' ? { auto: p.auto! } : {}), ...(f === 'tr' ? { cal: c!, total: c!.et.reduce((s, e) => s + e.path.len, 0) } : {}) };
+    const m: Mersul = { u: null!, path, x, total: path.len, t0: Date.now(), sim: simulat, vis: 0, bear: 0, raw: path.pts[0], off: 0, fel: f, i: 0, faza: '', urcat: 0, de: null, plec: din ?? poz!.p, vazute: [], ales: alesAcum(), ...(f === 'auto' ? { auto: p.auto! } : {}), ...(f === 'tr' ? { cal: c!, total: c!.et.reduce((s, e) => s + e.path.len, 0) } : {}) };
     mers.current = m; if (f === 'jos' && mem.get('busola') === '1' && !busola.current.pornita) pornesteBusola(true);
     f === 'tr' ? etapa(0) : drum(path); m.bear = m.u.curs();
     setUrmaresc(true); setAcc(0); mergi({ e: 'mers', x, sim: simulat }, inloc); treaz.current.start(); R.current.ec = { e: 'mers', x, sim: simulat };
@@ -158,7 +169,7 @@ export function App({ baza, harta }: { baza: Baza; harta: Harta }) {
   function urcat() { const m = mers.current; if (!m?.cal) return; m.faza = 'in'; m.urcat = Date.now(); drum(m.path); }
   function sosit() {
     const m = mers.current!; if (!m.cal) strange();
-    const vazute = [...m.vazute].sort((a, b) => (b.mare ?? 0) - (a.mare ?? 0)).slice(0, 4), e: Ecran = { e: 'ajuns', vazute: m.vazute.filter(x => vazute.includes(x)), x: m.x, m: m.total, min: Math.max(1, m.sim ? (m.auto ? minAuto(m.auto) : m.cal ? m.cal.min : m.total / 80) : (Date.now() - m.t0) / 60000), sim: m.sim, fel: m.fel, rest: m.auto?.rest ?? 0, plec: m.plec, p: m.raw }; opreste();
+    const vazute = [...m.vazute].sort((a, b) => (b.mare ?? 0) - (a.mare ?? 0)).slice(0, 4), e: Ecran = { e: 'ajuns', vazute: m.vazute.filter(x => vazute.includes(x)), x: m.x, m: m.total, min: Math.max(1, m.sim ? (m.auto ? minAuto(m.auto) : m.cal ? m.cal.min : m.total / 80) : (Date.now() - m.t0) / 60000), sim: m.sim, fel: m.fel, rest: m.auto?.rest ?? 0, plec: m.plec, p: m.raw, ales: m.ales }; opreste();
     if (!m.sim) aseaza(m.raw, 15, 'gps'); mergi(e, true); harta.sari();
   }
   function pasMers(p: P, a: number) {
@@ -239,12 +250,20 @@ export function App({ baza, harta }: { baza: Baza; harta: Harta }) {
   };
   const salvate2 = useRef({ deschide, salvate }); salvate2.current = { deschide, salvate };
   const cautaAcum = () => { if (cauta || peste.current) return; if (ec.e !== 'acasa') return inp.current?.blur(); setRec(recente()); deschidePeste(() => setCauta(true)); };
+  // cele două capete ale drumului
+  const traseu = (la: Loc | null = null, cu = mem.get('cu') as Cu) => mergi({ e: 'drum', de: null, la, cu: CU.includes(cu) ? cu : '', i: 0 });
+  const cautaCapat = (c: Capat) => { setRec(recente()); deschidePeste(() => { setCapat(c); setCauta(true); }); inp.current?.focus(); };
+  const locAici = (): Loc => baza.punct('aici', poz!.p, poz!.sursa === 'gps' ? 'Locul în care sunt' : poz!.strada || 'Punctul de pe hartă', adresaLa(poz!.p) || 'Pe hartă');
+  const puneCapat = (x: Loc | null) => { const c = capat!; inchidePeste(); if (x && x.id !== 'aici') tineMinte(x); schimba(c === 'de' ? { de: x } : { la: x ?? locAici() }); if (!x && poz!.sursa !== 'gps' && !DEMO) cuGps(); };
+  const inverseaza = () => { if (!dr?.la) return; const de = dr.la.id === 'aici' ? null : dr.la; schimba({ de, la: dr.de ?? locAici() }); };
+  const numeDe = !dr ? '' : dr.de ? dr.de.n : poz?.sursa === 'gps' ? 'Locul în care sunt' : poz?.strada || 'Punctul de pe hartă';
   const adauga = (fel: FelSalvat) => { cautaAcum(); setAdaug({ fel }); inp.current?.focus(); };
   /** după ce ai ales locul: întâi potrivești acul pe clădire */
   const potriveste = (p: P, a = '') => mergi({ e: 'pin', fel: adaug?.fel ?? 'alt', p, a });
   const adresaLa = (p: P) => { const s = baza.strada(p); return s ? 'Lângă ' + s : ''; };
   const pinGata = () => {
     if (ec.e !== 'pin') return; const c = harta.centru(); if (!baza.inZona(c)) return spune('Punctul e în afara orașului pe care îl știu.'); const p = toM(...c), a = ec.a && dist(p, ec.p) < 35 ? ec.a : adresaLa(p);
+    if (ec.capat) { const s = stRef.current.slice(0, -1), d = s[s.length - 1], x = baza.punct('p' + p.map(Math.round).join('.'), p, a.replace(/^Lângă /, '') || 'Punct pe hartă', a || 'Pe hartă'); if (d.e === 'drum') { pune([...s.slice(0, -1), { ...d, [ec.capat]: x, i: 0 }], -1); if (!DEMO) sari(1); } return; }
     if (ec.id) { const v = salvate.map(s => (s.id === ec.id ? { ...s, ll: c.map(q => Math.round(q * 1e6) / 1e6) as P, a, o: undefined } : s)); acasa(); pastreaza(v, 'L-am mutat aici.'); }
     else if (ec.fel === 'alt') deschidePeste(() => setFoaie({ fel: 'alt', n: '', a, p })); else { acasa(); pastreaza(nou(salvate, ec.fel, '', p, a), `Am ținut minte „${NUME[ec.fel]}”.`); }
   };
@@ -274,15 +293,16 @@ export function App({ baza, harta }: { baza: Baza; harta: Harta }) {
   const { w, h } = dim, cs = getComputedStyle(document.documentElement), safe = parseFloat(cs.getPropertyValue('--sus')) || 0, sb = parseFloat(cs.getPropertyValue('--jos')) || 0;
   // cât de înalt e panoul: strâns, la mijloc, întins. Deasupra lui încap mereu bara de sus și butoanele hărții
   const trepte = useMemo((): Trepte | null => { const T2 = h - 106 - safe, loc = (v: number) => Math.round(Math.min(v, h - safe - 62 - (h < 660 ? 178 : 204))); return ec.e === 'acasa' ? [98 + sb, loc(h * (deschis ? .62 : .5)), T2]
-    : ec.e === 'lista' ? [104 + sb, loc(h * .54), T2] : ec.e === 'loc' ? [208 + sb, Math.round(Math.max(h * .52, cuModuri ? Math.min(428 + sb * .5, h - safe - 176) : 392)), T2] : null; }, [ec.e, h, !!deschis, safe, sb]);
+    : ec.e === 'lista' ? [104 + sb, loc(h * .54), T2] : ec.e === 'loc' ? [208 + sb, Math.round(Math.max(h * .52, cuModuri ? Math.min(428 + sb * .5, h - safe - 176) : 392)), T2]
+    : ec.e === 'drum' ? [(ec.la ? 232 : 150) + sb, Math.round(Math.max(Math.min(h * .57, h - safe - CAP - 204), 322 + sb)), h - safe - CAP - 12] : null; }, [ec.e, h, !!deschis, safe, sb, !!dr?.la]);
   const cuInapoi = ec.e === 'ajuns' && !ec.sim && dist(ec.p, ec.plec) >= 60;
   const hp = trepte ? trepte[niv] : sb + (ec.e === 'start' ? 306 : ec.e === 'alege' || ec.e === 'pin' ? 182 : ec.e === 'mers' ? 72 : ec.e === 'ajuns' ? (cuInapoi ? 418 : 366) + (ec.vazute.length && h > 700 ? 160 : 0) : 0), sus = !!trepte && niv === 2;
-  const tp = ec.e === 'mers' ? 84 + safe : ec.e === 'acasa' ? 100 + safe : 54 + safe;
+  const tp = ec.e === 'drum' ? CAP + 6 + safe : ec.e === 'mers' ? 84 + safe : ec.e === 'acasa' ? 100 + safe : 54 + safe;
   /** reperul de la cotitura următoare; clădirile 3D și metroul se văd deja pe hartă */
   const semn = ec.e === 'mers' && nav && nav.panaLa < 260 && nav.pas.semn && !nav.pas.semn.x.poza && nav.pas.semn.x.mod !== 'm' ? nav.pas.semn : null;
   const vazut = useRef('');
   useEffect(() => {
-    if (sus) return; harta.padding(tp, hp, ec.e === 'lista' || ec.e === 'loc' ? 50 : 0); const v = vazut.current; vazut.current = ec.e;
+    if (sus) return; harta.padding(tp, hp, ec.e === 'lista' || ec.e === 'loc' || ec.e === 'drum' ? 50 : 0); const v = vazut.current; vazut.current = ec.e;
     if (ec.e === 'start') { harta.puneAce([]); harta.puneRuta(null); harta.liniiMetrou(null); if (!v) harta.map.jumpTo({ center: toLL([-60, 60]), zoom: 14.3, pitch: harta.plat ? 0 : 50, bearing: -18, padding: { top: 0, bottom: hp, left: 0, right: 0 } }); else harta.aproapeDe([-60, 60], 14.3, 50); return; }
     if (ec.e === 'alege') { harta.puneAce([]); harta.puneRuta(null); harta.ascundeTu(true); harta.arataRaza(raza, false); if (!mutat) harta.drept(null, 15.6); return; }
     if (ec.e === 'pin') { harta.puneAce([]); harta.puneRuta(null); harta.ascundeTu(true); harta.arataRaza(raza, false); if (!mutat) harta.drept(ec.p, 17.3, 900); return; }
@@ -301,19 +321,27 @@ export function App({ baza, harta }: { baza: Baza; harta: Harta }) {
       if (!mutat && vezi.length) harta.incadreaza([poz.p, ...vezi.map(x => x.loc ?? x.pts[0])], { pitch: ec.sub === 'm' ? 30 : 42, max: 16.8, ms: 700 });
     }
     if (ec.e === 'loc') {
-      harta.arataRaza(raza, false); harta.puneAce([...(ec.x.id[0] === 'f' ? [] : [{ x: { ...ec.x, loc: undefined, pts: [ruta && fel === 'jos' ? ruta.pts[ruta.pts.length - 1] : ec.x.pts[0]] }, mare: true, t: ec.x.n }]), ...(fel === 'tr' && cal ? cal.linii.map(e => statiePeHarta(e)) : [])]); harta.puneRuta(ruta, 0, { alte: fel === 'tr' && cal ? bucatiDin(cal) : [], treptat: true });
+      harta.arataRaza(raza, false); harta.puneAce([...(ec.x.id[0] === 'f' ? [] : [{ x: { ...ec.x, loc: undefined, pts: [ruta && fel === 'jos' ? ruta.pts[ruta.pts.length - 1] : ec.x.pts[0]] }, mare: true, t: ec.x.n }]), ...(fel === 'tr' && cal ? cal.linii.map((e, k) => statiePeHarta(e, k)) : [])]); harta.puneRuta(ruta, 0, { alte: fel === 'tr' && cal ? bucatiDin(cal) : [], treptat: true });
       const pts = ruta?.pts ?? (fel === 'tr' ? cal?.et.flatMap(e => e.path.pts) : null) ?? null, lung = ruta?.len ?? 9999;
       if (!mutat) { if (pts) { const a = pts[0], b = pts[pts.length - 1]; harta.incadreaza(pts, { bearing: dist(a, b) > 40 ? (Math.atan2(b[0] - a[0], b[1] - a[1]) * 180) / Math.PI : 0, pitch: lung < 130 ? 28 : 46, max: lung < 130 ? 17.9 : 17.4, loc: 92, ms: v === 'loc' ? 750 : 950 }); } else harta.incadreaza([poz.p, undeE(ec.x)], { pitch: 40, max: 17 }); }
     }
-    if (ec.e === 'mers') { harta.arataRaza(raza, false); const m = mers.current, c = m?.cal; if (m) harta.puneAce([...(semn ? [{ x: { ...semn.x, loc: undefined, pts: [semn.p] }, mare: true, t: semn.n.replace(/^\p{Ll}[\p{Ll}-]+ (?=[\p{Lu}\d])/u, '') }] : []), ...(ec.x.id[0] === 'f' ? [] : [{ x: { ...ec.x, loc: undefined, pts: [c ? c.et[c.et.length - 1].path.pts.at(-1)! : m.path.pts[m.path.pts.length - 1]] }, mare: true, t: ec.x.n }]), ...(c ? c.linii.map(e => statiePeHarta(e)) : [])]); }
+    if (ec.e === 'drum') {
+      harta.arataRaza(raza, false); const x = ec.la, pts = ruta?.pts ?? cal?.et.flatMap(e => e.path.pts) ?? null, ascuns = (a: Ace[]) => a.map(q => (q.t === ec.de?.n || q.t === x?.n ? { ...q, t: undefined } : q)), cap: Ace[] = plecDe && !aici && ec.de!.id[0] !== 'f' ? [{ x: baza.punct('de', plecDe, ec.de!.n), mare: true, t: ec.de!.n }] : [];
+      // pe jos se văd și cele mai apropiate stații
+      const st: Ace[] = fel === 'tr' && cal ? cal.linii.flatMap((e, k) => [statiePeHarta(e, k), statiePeHarta(e, k, true)]) : fel === 'jos' && T && gata === 'da' ? (['b', 't', 'm'] as const).flatMap(f => { const s = T.statie(f); return s && s.m < 1300 ? [semnStatie('n' + f, f, s.n, s.p)] : []; }) : [];
+      harta.puneAce([...cap, ...ascuns(st), ...(x && !T?.aici && x.id[0] !== 'f' && x.id !== 'aici' ? [{ x: { ...x, loc: undefined, pts: [ruta && fel === 'jos' ? ruta.pts[ruta.pts.length - 1] : undeE(x)] }, mare: true, t: x.n }] : [])]);
+      harta.puneRuta(ruta, 0, { alte: cal && fel === 'tr' ? bucatiDin(cal) : [], treptat: true });
+      if (!mutat) { const o = plecDe ?? poz.p; if (pts && !T?.aici) { const a = pts[0], b = pts[pts.length - 1]; harta.incadreaza(pts, { bearing: dist(a, b) > 40 ? (Math.atan2(b[0] - a[0], b[1] - a[1]) * 180) / Math.PI : 0, pitch: 40, max: 17.2, loc: 92, ms: v === 'drum' ? 750 : 950 }); } else if (x && !T?.aici) harta.incadreaza([o, undeE(x)], { pitch: 40, max: 17 }); else harta.aproapeDe(o, 15.6, 46, 800); }
+    }
+    if (ec.e === 'mers') { harta.arataRaza(raza, false); const m = mers.current, c = m?.cal; if (m) harta.puneAce([...(semn ? [{ x: { ...semn.x, loc: undefined, pts: [semn.p] }, mare: true, t: semn.n.replace(/^\p{Ll}[\p{Ll}-]+ (?=[\p{Lu}\d])/u, '') }] : []), ...(ec.x.id[0] === 'f' ? [] : [{ x: { ...ec.x, loc: undefined, pts: [c ? c.et[c.et.length - 1].path.pts.at(-1)! : m.path.pts[m.path.pts.length - 1]] }, mare: true, t: ec.x.n }]), ...(c ? c.linii.map((e, k) => statiePeHarta(e, k)) : [])]); }
     if (ec.e === 'ajuns') { harta.puneRuta(null); harta.puneAce([]); if (!mutat) harta.aproapeDe(ec.p, ec.x.mare && ec.x.mare > 95 ? 16.2 : 17.4, 54, 1300); }
     harta.jos(ec.e === 'mers');
   }, [ec, ver, raza, cat, tab, mutat, hp, tp, sus, plat, fel, cal, gata, bus, semn?.x.id]);
   useEffect(() => { harta.onPin = x => {
-      const e = R.current.ec, y = [baza.locuri, baza.statii, baza.repere].flatMap(a => a.filter(v => v.id === x.id))[0]; if (!y || ['mers', 'ajuns', 'alege', 'pin', 'start'].includes(e.e)) return;
+      const e = R.current.ec, y = [baza.locuri, baza.statii, baza.repere].flatMap(a => a.filter(v => v.id === x.id))[0]; if (!y || ['mers', 'ajuns', 'alege', 'pin', 'start', 'drum'].includes(e.e)) return;
       if (e.e === 'loc' && e.x.id.split('+').includes(y.id)) return; mergi({ e: 'loc', x: y }, e.e === 'loc'); };
     harta.onSalvat = id => { const { deschide, salvate } = salvate2.current, s = salvate.find(q => q.id === id), e = R.current.ec; if (s && ['acasa', 'lista', 'loc'].includes(e.e) && !(e.e === 'loc' && e.x.id === 'f' + id)) deschide(s); };
-    harta.onLung = p => { const e = R.current.ec.e; if (!['acasa', 'lista', 'loc'].includes(e) || !baza.inZona(toLL(p))) return; navigator.vibrate?.(12); const s = baza.strada(p); mergi({ e: 'loc', x: baza.punct('p' + Math.round(p[0]) + '.' + Math.round(p[1]), p, 'Punctul ales', s ? 'Lângă ' + s : 'Pe hartă') }, e === 'loc'); }; }, []);
+    harta.onLung = p => { const e = R.current.ec.e; const gol = R.current.ec.e === 'drum' && !R.current.ec.la; if ((!['acasa', 'lista', 'loc'].includes(e) && !gol) || !baza.inZona(toLL(p))) return; navigator.vibrate?.(12); const s = baza.strada(p); if (gol) return schimba({ la: baza.punct('p' + p.map(Math.round).join('.'), p, s || 'Punct pe hartă', s ? 'Lângă ' + s : 'Pe hartă') }); mergi({ e: 'loc', x: baza.punct('p' + Math.round(p[0]) + '.' + Math.round(p[1]), p, 'Punctul ales', s ? 'Lângă ' + s : 'Pe hartă') }, e === 'loc'); }; }, []);
 
   const alegeSub = (id: string) => { setTab(''); mergi({ e: 'lista', sub: id }); };
   const alegeCat = (c: Cat) => (c.subs.length === 1 ? alegeSub(c.subs[0].id) : setCat(cat === c.id ? null : c.id));
@@ -325,11 +353,11 @@ export function App({ baza, harta }: { baza: Baza; harta: Harta }) {
   }, [cat]);
 
   const laMine = () => { setMutat(false); if (bus) rotDe.current = performance.now() + 900; if (poz?.sursa === 'gps') cuGps(); }, laDrum = () => setUrmaresc(true);
-  const recentrare = ec.e === 'mers' ? (urmaresc ? null : laDrum) : mutat && trepte ? laMine : null, cuHarta = (!!trepte && !sus) || ec.e === 'mers';
+  const recentrare = ec.e === 'mers' ? (urmaresc ? null : laDrum) : mutat && trepte ? laMine : null, cuHarta = (!!trepte && !sus && (ec.e !== 'drum' || h - safe - CAP - hp >= 200)) || ec.e === 'mers';
   const D = ec.e === 'mers' && nav && mers.current ? despre(nav, mers.current) : null;
-  const masura: Masura | null = ec.e === 'acasa' || ec.e === 'lista' ? { fel: 'min', val: raza, max: 20, text: `${raza} min` } : ec.e === 'loc' && minDrum !== null ? { fel: 'min', val: Math.min(minDrum, 240), max: scaraMin(minDrum), text: durata(minDrum) }
+  const masura: Masura | null = ec.e === 'acasa' || ec.e === 'lista' ? { fel: 'min', val: raza, max: 20, text: `${raza} min` } : (ec.e === 'loc' || dr) && minDrum !== null ? { fel: 'min', val: Math.min(minDrum, 240), max: scaraMin(minDrum), text: durata(minDrum) }
     : ec.e === 'mers' && nav && mers.current ? { fel: 'drum', ramas: nav.ramas, total: mers.current.path.len, mers: true } : ec.e === 'ajuns' ? { fel: 'drum', ramas: 0, total: ec.m } : null;
-  const modBara: ModBara = cauta ? 'scris' : ec.e === 'acasa' ? 'cauta' : ec.e === 'mers' || ec.e === 'start' || ec.e === 'ajuns' ? 'fara' : 'inapoi';
+  const modBara: ModBara = cauta ? 'scris' : dr ? 'drum' : ec.e === 'acasa' ? 'cauta' : ec.e === 'mers' || ec.e === 'start' || ec.e === 'ajuns' ? 'fara' : 'inapoi';
   const pin = ec.e === 'pin', alegePunct = pin || ec.e === 'alege';
 
   return <>
@@ -358,7 +386,10 @@ export function App({ baza, harta }: { baza: Baza; harta: Harta }) {
 
       {ec.e === 'lista' && poz && <Lista key={ec.k} k={ec.k!} scr={ec.scr ?? 0} {...{ sub: ec.sub, raza, setRaza: v => { setMutat(false); setRaza(v); }, lista, inRaza, tab, setTab: t => { setMutat(false); setTab(t); }, are: salvatul }} alege={x => mergi({ e: 'loc', x })} />}
 
-      {ec.e === 'loc' && poz && plan && <Locul key={ec.k} k={ec.k!} scr={ec.scr ?? 0} x={ec.x} sv={salvatul(ec.x)} {...{ plan, fel, i: F.i, ales: F.ales, gata, baza, alegeFel, cuGps }} gps={poz.sursa === 'gps'} setI={i => { setMutat(false); setAlg({ ...F, fel, i }); }} setAles={a => { setMutat(false); setAlg({ ...F, fel, ales: a, i: 0 }); }} simuleaza={() => porneste(ec.x, true, fel, plan, cal)} alege={x => mergi({ e: 'loc', x })} />}
+      {ec.e === 'loc' && poz && plan && <Locul key={ec.k} k={ec.k!} scr={ec.scr ?? 0} x={ec.x} sv={salvatul(ec.x)} {...{ plan, fel, i: F.i, ales: F.ales, gata, baza, alegeFel, cuGps }} altDe={() => { traseu(ec.x, fel === 'tr' ? F.ales : fel); cautaCapat('de'); }} gps={poz.sursa === 'gps'} setI={i => { setMutat(false); setAlg({ ...F, fel, i }); }} setAles={a => { setMutat(false); setAlg({ ...F, fel, ales: a, i: 0 }); }} simuleaza={() => porneste(ec.x, true, fel, plan, cal)} alege={x => mergi({ e: 'loc', x })} />}
+
+      {dr && poz && <Drumul key={ec.k} k={ec.k!} scr={ec.scr ?? 0} {...{ la: dr.la, cu: dr.cu, i: dr.i, T, plan: planT, baza, gata, aici, salvate }} gps={poz.sursa === 'gps'} recente={rec} alege={x => schimba({ la: x })} setCu={cu => { mem.set('cu', cu); schimba({ cu }); }} setI={i => schimba({ i })} cauta={() => cautaCapat('la')}
+        deschide={s => schimba({ la: locDin(s) })} alegeRecent={r => { const x = regaseste(baza, r); tineMinte(x); schimba({ la: x }); }} simuleaza={() => porneste(dr.la!, true, fel, planT!, cal, false, T!.de)} />}
 
       {D && nav && <JosMers {...{ d: D, nav, min: minRamase(nav), acc, sim: mers.current!.sim, urcat }} stop={inapoi} coborat={() => etapa(mers.current!.i + 1)} />}
 
@@ -366,12 +397,13 @@ export function App({ baza, harta }: { baza: Baza; harta: Harta }) {
     </Panou>
 
     {ec.e === 'loc' && plan && <Apare cls="cta" key="loc" intra={urca(40, 460, 80)} iese={coboara(30, 160)}>{minDrum !== null && <button class="go" onClick={() => porneste(ec.x, poz!.sursa !== 'gps', fel, plan, cal)}>{poz!.sursa === 'gps' ? 'Pornește' : 'Arată-mi drumul'}</button>}<button class={'pt' + (salvatul(ec.x) ? ' am' : '')} onClick={() => deschideFoaia(ec.x)} aria-label={salvatul(ec.x) ? 'Modifică locul salvat' : 'Salvează locul'}><i key={salvatul(ec.x) ? 'da' : 'nu'}><Ico n={salvatul(ec.x) ? 'star' : 'star-bold'} /></i></button>{!DEMO && ec.x.tel && <a href={'tel:' + ec.x.tel} aria-label="Sună"><Ico n="phone" /></a>}{ec.x.web && <a href={ec.x.web} target="_blank" rel="noopener" aria-label="Site"><Ico n="globe-simple" /></a>}</Apare>}
-    {ec.e === 'ajuns' && <Apare cls="cta" key="ajuns" intra={urca(40, 460, 240)} iese={coboara(30, 160)}>{ec.sim && poz?.sursa === 'gps' ? <><button class="go" onClick={() => { const p = planuri(ec.x); porneste(ec.x, false, ec.fel, p, p.tr[0] ?? null, true); }}>Pornește pe bune</button><button class="go alt ing" onClick={acasa}>Gata</button></> : <><button class="go" onClick={acasa}>Gata</button>{!salvatul(ec.x) && <button class="pt" onClick={() => deschideFoaia(ec.x)} aria-label="Salvează locul"><Ico n="star-bold" /></button>}</>}</Apare>}
+    {dr?.la && minDrum !== null && <Apare cls="cta" key="drum" intra={urca(40, 460, 80)} iese={coboara(30, 160)}><button class="go" onClick={() => porneste(dr.la!, !aici || poz!.sursa !== 'gps', fel, planT!, cal, false, T!.de)}>{aici && poz!.sursa === 'gps' ? 'Pornește' : 'Arată-mi drumul'}</button></Apare>}
+    {ec.e === 'ajuns' && <Apare cls="cta" key="ajuns" intra={urca(40, 460, 240)} iese={coboara(30, 160)}>{ec.sim && poz?.sursa === 'gps' && dist(ec.plec, poz.p) < 60 ? <><button class="go" onClick={() => { const p = planuri(ec.x, ec.ales); porneste(ec.x, false, ec.fel, p, p.tr[0] ?? null, true); }}>Pornește pe bune</button><button class="go alt ing" onClick={acasa}>Gata</button></> : <><button class="go" onClick={acasa}>Gata</button>{!salvatul(ec.x) && <button class="pt" onClick={() => deschideFoaia(ec.x)} aria-label="Salvează locul"><Ico n="star-bold" /></button>}</>}</Apare>}
     {D && <Directia d={D} />}
 
-    {cauta && <Cautare baza={baza} poz={!!poz} gps={poz?.sursa === 'gps' && !astept} q={scris} inp={inp} adaug={adaug?.fel ?? null} salvate={salvate} recente={rec} deschide={deschide} alege={x => { if (adaug) return potriveste(x.pts[0], x.id[0] === 'a' ? x.n : x.sub ? x.a || x.n : ''); tineMinte(x); baza.masoara(x); mergi({ e: 'loc', x }); }} alegeRecent={r => { const x = regaseste(baza, r); if (adaug) return potriveste(x.pts[0], x.a || x.n); tineMinte(x); baza.masoara(x); mergi({ e: 'loc', x }); }} uita={() => { uitaRecente(); setRec([]); }}
-      cuGps={() => { if (adaug) return potriveste(poz!.p); inchidePeste(); setMutat(false); cuGps(); }} punct={() => (adaug ? potriveste(poz?.p ?? [0, 0]) : mergi({ e: 'alege' }))} />}
-    <Bara {...{ mod: modBara, w, q: scris, setQ: setScris, inp, adaug: adaug?.fel ?? null, deschide: cautaAcum }} inapoi={cauta ? inchidePeste : inapoi} />
+    {cauta && <Cautare baza={baza} poz={!!poz} gps={poz?.sursa === 'gps' && !astept} q={scris} inp={inp} adaug={adaug?.fel ?? null} capat={capat} aici={() => puneCapat(null)} salvate={salvate} recente={rec} deschide={s => (capat ? puneCapat(locDin(s)) : deschide(s))} alege={x => { if (capat) return puneCapat(x); if (adaug) return potriveste(x.pts[0], x.id[0] === 'a' ? x.n : x.sub ? x.a || x.n : ''); tineMinte(x); baza.masoara(x); mergi({ e: 'loc', x }); }} alegeRecent={r => { const x = regaseste(baza, r); if (capat) return puneCapat(x); if (adaug) return potriveste(x.pts[0], x.a || x.n); tineMinte(x); baza.masoara(x); mergi({ e: 'loc', x }); }} uita={() => { uitaRecente(); setRec([]); }}
+      cuGps={() => { if (adaug) return potriveste(poz!.p); inchidePeste(); setMutat(false); cuGps(); }} punct={() => (capat ? mergi({ e: 'pin', fel: 'alt', capat, p: (c => (c ? undeE(c) : poz!.p))(capat === 'de' ? dr?.de ?? null : dr?.la ?? null), a: '' }) : adaug ? potriveste(poz?.p ?? [0, 0]) : mergi({ e: 'alege' }))} />}
+    <Bara {...{ mod: modBara, w, q: scris, setQ: setScris, inp, adaug: adaug?.fel ?? null, capat, deschide: cautaAcum }} inapoi={cauta ? inchidePeste : inapoi} traseu={() => { setRec(recente()); traseu(); }}><Capete de={numeDe} la={dr?.la?.n ?? ''} on={modBara === 'drum'} cauta={cautaCapat} inverseaza={inverseaza} /></Bara>
 
     {straturi && <Straturi {...{ stil, plat }} inchide={inchidePeste} alege={s => { harta.tema(document.documentElement.classList.contains('noapte'), s); setStil(s); mem.set('stil', s); }} vedere={p => { harta.vedere(p); setPlat(p); mem.set('plat', p ? '1' : '0'); }} />}
     {foaie && <Nume f={foaie} are={f => salvate.some(s => s.fel === f && s.id !== foaie.id)} gata={foaieGata} inchide={inchidePeste} muta={() => { const f = foaie; mergi({ e: 'pin', fel: f.fel, id: f.id, p: f.p, a: f.a }); }} sterge={() => { const f = foaie, v = salvate.filter(s => s.id !== f.id); ec.e === 'loc' && ec.x.id !== 'f' + f.id ? inchidePeste() : acasa(); pastreaza(v, `Am șters „${f.n}”.`); }} />}
@@ -379,5 +411,6 @@ export function App({ baza, harta }: { baza: Baza; harta: Harta }) {
   </>;
 }
 const scaraMin = (m: number) => (m <= 20 ? 20 : m <= 40 ? 40 : m <= 60 ? 60 : m <= 120 ? 120 : 240);
-/** stația în care urci, ca ac pe hartă */
-const statiePeHarta = (e: EtLinie): Ace => ({ x: { id: 'h', fel: 'statie', n: e.de, sub: e.l.f, mod: e.l.f, tag: '', a: '', tel: '', web: '', pts: [e.path.pts[0]], linii: [], d: 0 }, mare: true, t: e.de });
+/** stația în care urci sau cobori, ca ac pe hartă */
+const semnStatie = (id: string, f: EtLinie['l']['f'], n: string, p: P): Ace => ({ x: { id, fel: 'statie', n, sub: f, mod: f, tag: '', a: '', tel: '', web: '', pts: [p], linii: [], d: 0 }, mare: true, t: n });
+const statiePeHarta = (e: EtLinie, k = 0, jos = false): Ace => semnStatie((jos ? 'j' : 'h') + k, e.l.f, jos ? e.la : e.de, jos ? e.path.pts[e.path.pts.length - 1] : e.path.pts[0]);

@@ -1,10 +1,11 @@
 // Cu ce mergi: pe jos, cu mașina sau cu transportul în comun.
+import { useState } from 'preact/hooks';
 import { DEMO, type Loc, type Mod } from './date';
 import { Apare, useAlune } from './misca';
 import { durata, metri, type Pas } from './ghid';
 import type { Path } from './graf';
 import { LINII, type Bucata } from './harta';
-import { Ico, Sageata } from './icoane';
+import { Caret, Ico, Sageata } from './icoane';
 import type { DrumAuto } from './masina';
 import type { Ales, Calatorie, EtLinie, Linie } from './transport';
 
@@ -30,8 +31,22 @@ export function Feluri({ plan, fel, alege, gata }: { plan: Plan; fel: Fel; alege
 }
 export const bucatiDin = (c: Calatorie, de = 0): Bucata[] => c.et.slice(de).map(e => (e.fel === 'mers' ? { pts: e.path.pts, k: 'pas' as const } : { pts: e.path.pts, k: 'drum' as const, c: culLinie(e.l) }));
 
+/** Drumul cu transportul, desenat ca harta unei linii: unde urci, ce număr iei, câte stații, unde cobori. */
+export function Fir({ c, la, titlu }: { c: Calatorie; la?: string; /** ce scrie deasupra primei stații */ titlu?: string }) {
+  const [desc, setDesc] = useState(-1), prima = c.et.findIndex(e => e.fel === 'linie');
+  return <ol class="fir">{c.et.map((e, k) => e.fel === 'mers'
+    ? <li class="pas"><Ico n="person-simple-walk" s={19} /><p><b>Mergi {metri(e.path.len)}</b>, {durata(e.min)}{k === c.et.length - 1 && la ? `, până la ${la}` : k === c.et.length - 1 ? ', până la destinație' : ''}</p></li>
+    : <li class="tr" style={{ '--c': culLinie(e.l), '--pe': e.l.n === 'M1' ? '#12141C' : '#fff' }}>
+      <div class="cs"><small>{k === prima && titlu ? titlu : 'Urci la'}</small><b>{e.de}</b></div>
+      <div class="lin3"><i class="nrm"><Ico n={ICOV[e.l.f]} s={21} />{e.l.n}</i><p><b>spre {e.spre}</b><small>{interval(e)}</small></p></div>
+      {e.alte.length > 0 && <p class="alte">Merge și {e.alte.map((l, q) => <>{q > 0 && ' '}<Nr l={l} /></>)}</p>}
+      {e.st.length > 2 ? <button class="opr" aria-expanded={desc === k} onClick={() => setDesc(desc === k ? -1 : k)}>{statii(e.st.length - 1)}, {durata(e.min)}<Caret /></button> : <p class="opr">{statii(1)}, {durata(e.min)}</p>}
+      {desc === k && <ul class="pe-rand">{e.st.slice(1, -1).map((n, q) => <li style={{ '--i': Math.min(q, 9) }}>{n}</li>)}</ul>}
+      <div class="cs"><small>Cobori la</small><b>{e.la}</b></div></li>)}</ol>;
+}
+
 const ALES: [Ales, string][] = [['', 'Orice'], ['m', 'Metrou'], ['t', 'Tramvai'], ['b', 'Autobuz']];
-const schimbari = (n: number) => (n <= 1 ? 'fără schimbare' : n === 2 ? 'o schimbare' : `${n - 1} schimbări`);
+export const schimbari = (n: number) => (n <= 1 ? 'fără schimbare' : n === 2 ? 'o schimbare' : `${n - 1} schimbări`);
 const interval = (e: EtLinie) => (e.interval < 2 ? 'trece foarte des' : e.interval > 45 ? 'trece rar, cam o dată pe oră' : `trece cam la ${Math.round(e.interval)} min`);
 export function Variante({ tr, i, setI, ales, setAles, gata }: { tr: Calatorie[]; i: number; setI: (i: number) => void; ales: Ales; setAles: (a: Ales) => void; gata: string }) {
   const c = tr[i], ora = new Date().getHours();
@@ -39,9 +54,7 @@ export function Variante({ tr, i, setI, ales, setAles, gata }: { tr: Calatorie[]
   return <><div class="fil" role="group" ref={ref} aria-label="Cu ce vrei să mergi"><i class="al" aria-hidden="true" />{ALES.map(([a, n]) => <button aria-pressed={ales === a} class={ales === a ? 'on' : ''} onClick={() => setAles(a)}>{n}</button>)}</div>
     {!tr.length && <p class="gol">{gata !== 'da' ? (gata === 'nu' ? 'Nu am putut încărca liniile. Verifică internetul și deschide din nou locul.' : 'Încarc liniile…') : ora < 5 || ora >= 23 ? 'La ora asta nu mai trece nimic potrivit. Primele curse pleacă pe la 5 dimineața.' : ales ? 'Doar așa nu ajungi ușor. Încearcă „Orice”.' : 'Nu e nicio linie care să te ajute până acolo. Pe jos sau cu mașina e mai simplu.'}</p>}
     {tr.length > 1 && <div class="vas">{tr.map((v, k) => <button class={'va' + (k === i ? ' on' : '')} aria-pressed={k === i} onClick={() => setI(k)}><b>{durata(v.min)}</b><span class="lns">{v.linii.map((e, q) => <>{q > 0 && <em>›</em>}<Nr l={e.l} /></>)}</span><small>{schimbari(v.linii.length)}, {metri(v.mers)} pe jos</small></button>)}</div>}
-    {c && <Apare cls="schimba" iese={null} key={i + ales}><ol class="ets">{c.et.map((e, k) => e.fel === 'mers'
-      ? <li class="m"><i class="bl"><Ico n="person-simple-walk" s={19} /></i><div><b>{k === c.et.length - 1 ? 'Mergi până la destinație' : `Mergi până la ${e.spre}`}</b><small>{metri(e.path.len)}, {durata(e.min)}</small></div></li>
-      : <li><i class="bl" style={{ background: culLinie(e.l), color: e.l.n === 'M1' ? '#12141C' : '#fff' }}><Ico n={ICOV[e.l.f]} s={19} /></i><div><b><Nr l={e.l} mare /> spre {e.spre}</b><span>De la {e.de} până la <u>{e.la}</u></span><small>{statii(e.st.length - 1)}, {durata(e.min)}, {interval(e)}</small>{e.alte.length > 0 && <small class="alte">Merge și {e.alte.map((l, q) => <>{q > 0 && ' '}<Nr l={l} /></>)}</small>}</div></li>)}</ol></Apare>}
+    {c && <Apare cls="schimba" iese={null} key={i + ales}><Fir c={c} /></Apare>}
     {c && <p class="mic">După orarul oficial. Nu văd unde e vehiculul chiar acum, așa că minutele sunt o medie.</p>}</>;
 }
 export const Pasi = ({ pasi }: { pasi: Pas[] }) => <ol class="sts">{pasi.slice(0, -1).map(p => { const jos = [p.semn?.t, p.treci && `treci pe lângă ${p.treci.n}`].filter(Boolean).join(', '); return <li><Sageata dir={p.dir} s={20} /><span>{p.text}{jos && <small>{jos}</small>}</span><b>{metri(Math.max(5, p.len))}</b></li>; })}</ol>;

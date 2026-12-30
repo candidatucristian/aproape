@@ -8,6 +8,7 @@ Aplicația online: https://candidatucristian.github.io/aproape/ (se actualizeaz�
 - arată restaurante, magazine, stații, farmacii, bănci și benzinării, ordonate după minutele de mers;
 - arată pe hartă 56 de locuri cunoscute (Ateneul, Arcul de Triumf, Casa Presei, Mogoșoaia, parcuri, muzee), cu poză mică de departe și clădire 3D colorată de aproape;
 - arată drumul până la locul ales pe jos, cu mașina sau cu transportul în comun (metrou, tramvai, troleibuz, autobuz), pe străzile și liniile reale;
+- „Traseu”: alegi de unde până unde și cu ce mergi, iar aplicația arată cea mai apropiată stație, numărul liniei, direcția, unde urci și unde cobori (`src/planul.ts`, `src/traseu.tsx`);
 - ține minte locurile tale (Acasă, Serviciu, prieteni) și pornește spre ele dintr-o apăsare;
 - găsește adrese cu număr și ține minte ultimele căutări;
 - întoarce harta după telefon, cu busola;
@@ -33,7 +34,7 @@ Overture Maps 2026-12-16.0, cu date © contribuitorii OpenStreetMap (ODbL). Orar
 Se refac în ordinea asta:
 1. `python tools/date.py`: străzi, locuri, adrese, stații, straturile hărții;
 2. `python tools/auto.py <folder cu fișierele parquet>`: rețeaua pentru mașini, cu sensuri unice și viraje interzise;
-3. `python tools/transport.py <orar.zip>`: liniile, stațiile și cât de des trec;
+3. `python tools/transport.py <orar.zip>`: liniile, stațiile și cât de des trec. La sfârșit, `tools/nume.py` îndreaptă numele stațiilor scrise fără diacritice sau prescurtate diferit;
 4. `python tools/fundal.py`: satelit și relief;
 5. `node tools/placi.mjs`: bucățile de hartă.
 

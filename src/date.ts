@@ -139,8 +139,14 @@ export class Baza {
   }
   private scurt(f: Field, x: Loc) { let d = Infinity; for (const s of this.snaps(x)) { const r = this.graf.reach(f, s); if (r < d) d = r; } return d; }
   masoara(x: Loc): number { const f = this.pana(x); return (x.d = f ? this.scurt(f, x) : Infinity); }
-  traseu(x: Loc): Path | null {
-    const f = this.pana(x); if (!f) return null;
+  traseu(x: Loc): Path | null { const f = this.pana(x); return f && this.traseuDin(f, x); }
+  private altul: Field | null = null;
+  /** câmpul cu tot orașul, pornind dintr-un punct ales, fără să mute locul în care ești */
+  campDin(p: P): Field | null {
+    if (this.field && dist(this.field.from, p) < 1) return (this.departe ??= this.graf.field(p));
+    if (!this.altul || dist(this.altul.from, p) >= 1) this.altul = this.graf.field(p); return this.altul;
+  }
+  traseuDin(f: Field, x: Loc): Path | null {
     let b: Snap | null = null, d = Infinity;
     for (const s of this.snaps(x)) { const r = this.graf.reach(f, s); if (r < d) { d = r; b = s; } }
     if (!b) return null;

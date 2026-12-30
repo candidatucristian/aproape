@@ -27,7 +27,7 @@ export function Lista({ k, scr, sub, raza, setRaza, lista, inRaza, tab, setTab, 
 }
 
 export const felulLocului = (x: Loc) => x.text ?? ([x.fel === 'strada' ? 'Stradă' : x.mod ? (x.mod === 'm' ? 'Stație de metrou' : x.mod === 'g' ? 'Gară' : `Stație de ${(x.felul ?? FEL[x.mod]).toLowerCase()}`) : FEL[x.sub], x.a].filter(Boolean).join(', ') || 'Loc');
-export function Locul({ k, scr, x, sv, plan, fel, i, ales, gata, gps, baza, alegeFel, setI, setAles, simuleaza, cuGps, alege }: { k: number; scr: number; x: Loc; sv: Salvat | null; plan: Plan; fel: Fel; i: number; ales: Ales; gata: '' | 'da' | 'nu'; gps: boolean; baza: Baza; alegeFel: (f: Fel) => void; setI: (i: number) => void; setAles: (a: Ales) => void; simuleaza: () => void; cuGps: () => void; alege: (x: Loc) => void }) {
+export function Locul({ k, scr, x, sv, plan, fel, i, ales, gata, gps, baza, alegeFel, setI, setAles, simuleaza, cuGps, altDe, alege }: { k: number; scr: number; x: Loc; sv: Salvat | null; plan: Plan; fel: Fel; i: number; ales: Ales; gata: '' | 'da' | 'nu'; gps: boolean; baza: Baza; alegeFel: (f: Fel) => void; setI: (i: number) => void; setAles: (a: Ales) => void; simuleaza: () => void; cuGps: () => void; altDe: () => void; alege: (x: Loc) => void }) {
   const cal = plan.tr[i] ?? null, ruta = fel === 'jos' ? plan.jos : fel === 'auto' ? plan.auto : null, min = minPlan(plan, fel, i), rest = fel === 'auto' && plan.auto ? plan.auto.rest : 0;
   const pasi = useMemo(() => (!ruta ? [] : baza.semne.pune(ruta, fel === 'auto' ? indicatiiAuto(ruta as DrumAuto, baza.strazi, '') : indicatii(ruta, baza.strazi, ''), x.id, fel === 'auto')), [ruta]);
   const langa = fel === 'jos' && plan.jos && plan.jos.len < 90 ? 'e chiar lângă tine' : '';
@@ -39,7 +39,8 @@ export function Locul({ k, scr, x, sv, plan, fel, i, ales, gata, gps, baza, aleg
       {fel === 'tr' ? <Variante {...{ tr: plan.tr, i, setI, ales, setAles, gata }} /> : <Pasi pasi={pasi} />}
       {fel === 'auto' && <p class="mic">Minutele sunt pentru o zi obișnuită, traficul de acum nu îl știu. Semnele de pe stradă au mereu prioritate.{rest > 60 ? ` De unde oprești mai ai cam ${metri(rest)} pe jos.` : ''}</p>}
       {gps && min !== null && <button class="leg" onClick={simuleaza}><i class="bu"><Ico n="play" s={18} /></i>Arată-mi întâi cum e drumul</button>}
-      {!DEMO && !gps && <button class="leg" onClick={cuGps}><i class="bu"><Ico n="gps-fix" s={20} /></i>Pornește din locul în care sunt</button>}</> : <p class="gol">Nu găsesc un drum până acolo. Încearcă alt mod de a merge.</p>}</Apare>
+      {!DEMO && !gps && <button class="leg" onClick={cuGps}><i class="bu"><Ico n="gps-fix" s={20} /></i>Pornește din locul în care sunt</button>}
+      {cuModuri && <button class="leg" onClick={altDe}><i class="bu"><Ico n="path" s={20} /></i>Plec din alt loc</button>}</> : <p class="gol">Nu găsesc un drum până acolo. Încearcă alt mod de a merge.</p>}</Apare>
       <Alaturi baza={baza} x={x} alege={alege} /></div></Ecranul>;
 }
 function Alaturi({ baza, x, alege }: { baza: Baza; x: Loc; alege: (x: Loc) => void }) {

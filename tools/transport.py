@@ -112,5 +112,6 @@ for q in stat:
 D_ = json.load(open(f'{OUT}/statii.json')); D_['statii'] = stat; json.dump(D_, open(f'{OUT}/statii.json', 'w'), ensure_ascii=False, separators=(',', ':')); log('stații cu linii din orar', sch, 'fără linii', C.Counter(q['m'] for q in stat if not q['l']))
 c = next(iter(cal.values())); per = [min(x['start_date'] for x in cal.values()), max(x['end_date'] for x in cal.values())]
 json.dump(dict(orar=per, st=SS, l=X), open(f'{OUT}/linii.json', 'w'), ensure_ascii=False, separators=(',', ':'))
-import os, gzip
+import os, gzip, sys; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from nume import aplica; log('nume îndreptate', aplica(OUT))
 b = open(f'{OUT}/linii.json', 'rb').read(); log('linii', C.Counter(l['f'] for l in X), 'variante', sum(len(l['v']) for l in X), 'stații', len(SS), 'curse păstrate', pastrate, 'aruncate', aruncate, len(b)//1024, 'KB, arhivat', len(gzip.compress(b))//1024, 'KB'); log('metrou fără intrări', fara)

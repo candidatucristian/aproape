@@ -8,10 +8,10 @@ import { Simulare } from './loc';
 import type { DrumAuto } from './masina';
 import { Apare, Ecranul, SARE, coboara, urca } from './misca';
 import { ICO, ICOV, VEH, culLinie, statii, type Fel } from './mod';
-import type { Calatorie } from './transport';
+import type { Ales, Calatorie } from './transport';
 
 /** ce se întâmplă acum pe drum; la transport, i = a câta bucată și faza = aștepți sau ești în vehicul */
-export interface Mersul { u: Urmarire; path: Path; x: Loc; total: number; t0: number; sim: boolean; vis: number; bear: number; raw: P; off: number; fel: Fel; auto?: DrumAuto; cal?: Calatorie; i: number; faza: '' | 'astept' | 'in'; urcat: number; de: P | null; /** de unde ai plecat, ca să te poți întoarce */ plec: P; /** clădirile cunoscute pe lângă care ai trecut */ vazute: Loc[] }
+export interface Mersul { u: Urmarire; path: Path; x: Loc; total: number; t0: number; sim: boolean; vis: number; bear: number; raw: P; off: number; fel: Fel; auto?: DrumAuto; cal?: Calatorie; i: number; faza: '' | 'astept' | 'in'; urcat: number; de: P | null; /** de unde ai plecat, ca să te poți întoarce */ plec: P; /** clădirile cunoscute pe lângă care ai trecut */ vazute: Loc[]; /** doar cu ce transport ai vrut să mergi */ ales: Ales }
 export const ora = (peste = 0) => new Date(Date.now() + peste * 60000).toLocaleTimeString('ro-RO', { hour: '2-digit', minute: '2-digit' });
 const mic = (t: string) => t.charAt(0).toLowerCase() + t.slice(1);
 /** săgeata spune deja încotro, așa că pe card rămâne loc pentru numele străzii */
